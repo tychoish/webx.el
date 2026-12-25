@@ -1,0 +1,11 @@
+*.elc
+*-autoloads.el
+.deps/
+node_modules/
+coverage/
+*~
+#*#
+.projectile-cache.eld
+.eliscript-cache/
+assets/raw/
+assets/dist/eliscript-project.json

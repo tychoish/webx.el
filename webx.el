@@ -1,0 +1,364 @@
+;;; webx.el --- Lisp-first web application framework -*- lexical-binding: t; -*-
+
+;; Author: sam kleinman <sam@tychoish.com>
+;; Maintainer: sam kleinman <sam@tychoish.com>
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "29.1") (web-server "0.1.2") (modus-themes "4.0.0") (annotated-completing-read "0.1"))
+;; Keywords: comm, hypermedia, tools
+;; URL: https://github.com/tychoish/webx.el
+
+;; This file is not part of GNU Emacs.
+
+;;; Commentary:
+
+;; webx is a small framework for building interactive web applications
+;; inside Emacs.  HTML is written as `dom.el' sexps, CSS as alists
+;; (`webx-css'), and handlers are plain Emacs Lisp functions served by
+;; `web-server.el' (`webx-server').
+;;
+;; This file holds the transport-independent core shared by every other
+;; module:
+;;
+;; - `webx-request': the request object handed to every handler.
+;; - `webx-response': the value handlers return (or pass to
+;;   `webx-respond' when they answer asynchronously).
+;; - Route patterns, `webx-route-match', `webx-dispatch' and the
+;;   `webx-defroute' macro that defines a handler and adds it to a route
+;;   table.
+;; - `webx-defwidget', which defines a `dom' component together with the
+;;   CSS rules it needs.
+;;
+;; A route table is a list of `webx-route' objects.  Handlers take one
+;; argument, a `webx-request', and return a `webx-response', a string
+;; (sent as HTML), or the keyword `:async'.  An `:async' handler must
+;; later call `webx-respond' exactly once.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'dom)
+(require 'map)
+(require 'seq)
+(require 'subr-x)
+(require 'url-util)
+
+(defgroup webx nil
+  "Lisp-first web application framework."
+  :group 'comm
+  :prefix "webx-")
+
+(defcustom webx-host "127.0.0.1"
+  "Default interface address that webx servers bind to."
+  :type 'string
+  :group 'webx)
+
+(defcustom webx-port 8787
+  "Default TCP port that webx servers listen on."
+  :type 'natnum
+  :group 'webx)
+
+(defcustom webx-max-body-bytes (* 4 1024 1024)
+  "Largest request body, in bytes, that webx servers accept.
+Larger requests receive a 413 Payload Too Large response."
+  :type 'natnum
+  :group 'webx)
+
+;;; Requests
+
+(cl-defstruct (webx-request
+               (:constructor webx-request-create)
+               (:copier webx-request-copy))
+  "An HTTP request as seen by a webx handler."
+  (method nil :documentation "Upper-case method symbol, e.g. `GET'.")
+  (path "/" :documentation "Path relative to the mount prefix.")
+  (prefix "" :documentation "Mount prefix stripped from the path.")
+  (query nil :documentation "Alist of (NAME . VALUE) query strings.")
+  (headers nil :documentation "Alist of (KEYWORD . VALUE) headers.")
+  (body "" :documentation "Raw request body as a unibyte string.")
+  (params nil :documentation "Alist of (NAME . VALUE) path params.")
+  (process nil :documentation "Network process of the connection.")
+  (state nil :documentation "Plist for middleware and app data."))
+
+(defun webx-request-header (request name)
+  "Return the value of header NAME in REQUEST, or nil.
+NAME is a string or keyword and matches case-insensitively."
+  (let ((key (upcase (string-remove-prefix
+                      ":" (if (keywordp name) (symbol-name name) name)))))
+    (cdr (seq-find (lambda (pair)
+                     (string= key (upcase (string-remove-prefix
+                                           ":" (format "%s" (car pair))))))
+                   (webx-request-headers request)))))
+
+(defun webx-request-param (request name)
+  "Return path parameter NAME (a string) captured for REQUEST."
+  (alist-get name (webx-request-params request) nil nil #'equal))
+
+(defun webx-request-query-param (request name)
+  "Return query parameter NAME (a string) of REQUEST."
+  (alist-get name (webx-request-query request) nil nil #'equal))
+
+(defun webx-request-url (request)
+  "Return the full path of REQUEST, including its mount prefix."
+  (concat (string-remove-suffix "/" (webx-request-prefix request))
+          (webx-request-path request)))
+
+(defun webx-request-json (request)
+  "Parse the body of REQUEST as JSON and return a plist.
+Return nil when the body is empty.  Signal `json-parse-error' when the
+body is not valid JSON."
+  (let ((body (webx-request-body request)))
+    (unless (string-empty-p body)
+      (json-parse-string (decode-coding-string body 'utf-8)
+                         :object-type 'plist
+                         :array-type 'list
+                         :null-object nil
+                         :false-object :false))))
+
+(defun webx-request-mutating-p (request)
+  "Return non-nil when REQUEST uses a state-changing HTTP method."
+  (memq (webx-request-method request) '(POST PUT PATCH DELETE)))
+
+;;; Responses
+
+(cl-defstruct (webx-response
+               (:constructor webx-response-create))
+  "An HTTP response produced by a webx handler."
+  (status 200 :documentation "Integer HTTP status code.")
+  (headers nil :documentation "Alist of (NAME . VALUE) strings.")
+  (body "" :documentation "Body string; multibyte text is UTF-8 encoded.")
+  (file nil :documentation "Absolute path of a file to send instead."))
+
+(cl-defun webx-html (body &key (status 200) headers)
+  "Return a `webx-response' with HTML BODY.
+BODY is a string or a `dom' node, which is printed with `dom-print'.
+STATUS and HEADERS default to 200 and no extra headers."
+  (webx-response-create
+   :status status
+   :headers (cons '("Content-Type" . "text/html; charset=utf-8") headers)
+   :body (if (stringp body) body (webx-dom-to-string body))))
+
+(cl-defun webx-json (value &key (status 200) headers)
+  "Return a `webx-response' whose body is VALUE encoded as JSON.
+VALUE uses `json-serialize' conventions: plists or alists for objects,
+vectors for arrays.  STATUS and HEADERS are as in `webx-html'."
+  (webx-response-create
+   :status status
+   :headers (cons '("Content-Type" . "application/json") headers)
+   :body (json-serialize value :null-object nil :false-object :false)))
+
+(cl-defun webx-text (body &key (status 200) headers)
+  "Return a plain text `webx-response' with BODY, STATUS and HEADERS."
+  (webx-response-create
+   :status status
+   :headers (cons '("Content-Type" . "text/plain; charset=utf-8") headers)
+   :body body))
+
+(defun webx-redirect (location &optional status)
+  "Return a redirect response to LOCATION with STATUS (default 302)."
+  (webx-response-create :status (or status 302)
+                        :headers `(("Location" . ,location))))
+
+(defun webx-error (status &optional message)
+  "Return a JSON error response with STATUS and MESSAGE."
+  (webx-json (list :error (or message (format "HTTP %d" status)))
+             :status status))
+
+(defun webx-dom-to-string (node)
+  "Return `dom' NODE printed as an HTML5 document or fragment string.
+An `html' root element is preceded by a doctype."
+  (with-temp-buffer
+    (when (eq (car-safe node) 'html)
+      (insert "<!DOCTYPE html>\n"))
+    (dom-print node)
+    (buffer-string)))
+
+(defun webx-response-normalize (value)
+  "Coerce handler return VALUE into a `webx-response'.
+Strings and `dom' nodes become HTML responses.  `:async' passes through
+unchanged.  nil becomes a 404 response."
+  (cond
+   ((webx-response-p value) value)
+   ((eq value :async) value)
+   ((null value) (webx-error 404 "Not found"))
+   ((stringp value) (webx-html value))
+   ((and (consp value) (symbolp (car value))) (webx-html value))
+   (t (error "Unsupported webx handler result: %S" value))))
+
+(defvar webx-respond-function nil
+  "Function the transport uses to deliver asynchronous responses.
+Called with a `webx-request' and a `webx-response'.  `webx-server' sets
+this; tests may bind it.")
+
+(defun webx-respond (request response)
+  "Send RESPONSE for REQUEST from an asynchronous handler.
+RESPONSE may be anything `webx-response-normalize' accepts."
+  (let ((fn (or (plist-get (webx-request-state request) :webx-respond)
+                webx-respond-function)))
+    (unless fn
+      (error "No webx transport is installed"))
+    (funcall fn request (webx-response-normalize response))))
+
+;;; Routes
+
+(cl-defstruct (webx-route
+               (:constructor webx-route--create))
+  "A route: METHOD and PATTERN mapped to HANDLER."
+  (name nil :documentation "Symbol naming the route, or nil.")
+  (method nil :documentation "Method symbol, or t for any method.")
+  (pattern "/" :documentation "Path pattern string.")
+  (segments nil :documentation "Parsed pattern segments.")
+  (handler nil :documentation "Function of one `webx-request'."))
+
+(defun webx--split-path (path)
+  "Return the non-empty, URL-decoded segments of PATH."
+  (seq-map (lambda (segment) (decode-coding-string
+                              (url-unhex-string segment) 'utf-8))
+           (split-string path "/" t)))
+
+(defun webx--parse-pattern (pattern)
+  "Parse route PATTERN into a list of segment matchers.
+Each matcher is a literal string, (param . NAME) for \":NAME\", or
+\(rest . NAME) for a trailing \"*NAME\" (or bare \"*\")."
+  (seq-map (lambda (segment)
+             (pcase segment
+               ((rx bos ":" (let name (+ anychar)) eos) (cons 'param name))
+               ((rx bos "*" (let name (* anychar)) eos)
+                (cons 'rest (if (string-empty-p name) "*" name)))
+               (_ segment)))
+           (split-string pattern "/" t)))
+
+(defun webx-route (method pattern handler &optional name)
+  "Return a `webx-route' for METHOD, PATTERN and HANDLER.
+METHOD is a method symbol such as `GET', or t to match any method.
+PATTERN is a path such as \"/n/:id\" or \"/static/*path\".  HANDLER
+is called with a `webx-request'.  NAME optionally names the route."
+  (webx-route--create :name name :method method :pattern pattern
+                      :segments (webx--parse-pattern pattern)
+                      :handler handler))
+
+(defun webx--match-segments (matchers segments)
+  "Match MATCHERS against path SEGMENTS.
+Return an alist of captured params (possibly empty) wrapped in a list,
+or nil when they do not match."
+  (cl-block nil
+    (let ((params nil))
+      (while matchers
+        (let ((matcher (pop matchers)))
+          (pcase matcher
+            (`(rest . ,name)
+             (push (cons name (string-join segments "/")) params)
+             (cl-return (list (nreverse params))))
+            ((guard (null segments)) (cl-return nil))
+            (`(param . ,name) (push (cons name (pop segments)) params))
+            ((pred (equal (car segments))) (pop segments))
+            (_ (cl-return nil)))))
+      (when (null segments)
+        (list (nreverse params))))))
+
+(defun webx-route-match (route method path)
+  "Return captured params when ROUTE matches METHOD and PATH.
+The return value is a list whose car is the params alist, so a match
+without params is (nil) rather than nil.  HEAD matches GET routes."
+  (when (or (eq (webx-route-method route) t)
+            (eq (webx-route-method route) method)
+            (and (eq method 'HEAD) (eq (webx-route-method route) 'GET)))
+    (webx--match-segments (webx-route-segments route)
+                          (webx--split-path path))))
+
+(defun webx-find-route (routes method path)
+  "Return (ROUTE . PARAMS) for the first of ROUTES matching METHOD PATH."
+  (seq-some (lambda (route)
+              (when-let* ((match (webx-route-match route method path)))
+                (cons route (car match))))
+            routes))
+
+(defun webx--path-matches-other-method-p (routes path)
+  "Return non-nil when some route in ROUTES matches PATH for any method."
+  (seq-some (lambda (route)
+              (webx--match-segments (webx-route-segments route)
+                                    (webx--split-path path)))
+            routes))
+
+(defun webx-dispatch (routes request)
+  "Dispatch REQUEST to the first matching route in ROUTES.
+Return a `webx-response' or `:async'.  Unmatched paths yield 404 and
+paths that match only another method yield 405.  Handler errors yield
+a 500 response instead of propagating."
+  (let ((method (webx-request-method request))
+        (path (webx-request-path request)))
+    (if-let* ((found (webx-find-route routes method path)))
+        (progn
+          (setf (webx-request-params request) (cdr found))
+          (condition-case err
+              (webx-response-normalize
+               (funcall (webx-route-handler (car found)) request))
+            (error (webx-error 500 (error-message-string err)))))
+      (if (webx--path-matches-other-method-p routes path)
+          (webx-error 405 "Method not allowed")
+        (webx-error 404 "Not found")))))
+
+(defmacro webx-defroutes (table &optional docstring)
+  "Define TABLE as an empty route table variable with DOCSTRING.
+Routes are added to it with `webx-defroute'."
+  (declare (indent 1) (doc-string 2))
+  `(defvar ,table nil ,(or docstring "Route table for webx.")))
+
+(defmacro webx-defroute (table name spec arglist &rest body)
+  "Define handler NAME and register it in route TABLE.
+SPEC is (METHOD PATTERN), e.g. (GET \"/n/:id\").  ARGLIST is a list of
+one symbol bound to the `webx-request'.  BODY may start with a
+docstring.  Redefining NAME replaces its earlier route in TABLE, so
+re-evaluating a definition is safe.
+
+  (webx-defroute my-app-routes my-app-note (GET \"/n/:id\") (req)
+    \"Render a note.\"
+    (webx-html (format \"note %s\" (webx-request-param req \"id\"))))"
+  (declare (indent 4) (doc-string 5))
+  (pcase-let ((`(,method ,pattern) spec))
+    `(progn
+       (defun ,name ,arglist ,@body)
+       (setq ,table (webx--add-route
+                     ,table (webx-route ',method ,pattern #',name ',name)))
+       ',name)))
+
+(defun webx--add-route (table route)
+  "Return TABLE with ROUTE appended, replacing a route of the same name."
+  (append (seq-remove (lambda (existing)
+                        (and (webx-route-name route)
+                             (eq (webx-route-name existing)
+                                 (webx-route-name route))))
+                      table)
+          (list route)))
+
+;;; Widgets
+
+(defvar webx-widget-styles nil
+  "Alist mapping widget name symbols to their `webx-css' rules.")
+
+(defmacro webx-defwidget (name arglist &rest body)
+  "Define NAME as a widget: a function of ARGLIST returning a `dom' node.
+BODY may start with a docstring followed by a `:css' keyword whose
+value is a form evaluating to `webx-css' rules the widget needs; those
+rules are recorded in `webx-widget-styles' and collected by
+`webx-widget-stylesheet'.
+
+  (webx-defwidget my-badge (label)
+    \"Return a badge showing LABEL.\"
+    :css \\='((\".badge\" (padding . \"2px 6px\")))
+    `(span ((class . \"badge\")) ,label))"
+  (declare (indent 2) (doc-string 3))
+  (let* ((doc (when (stringp (car body)) (list (pop body))))
+         (css (when (eq (car body) :css) (pop body) (pop body))))
+    `(progn
+       (setf (alist-get ',name webx-widget-styles) ,css)
+       (defun ,name ,arglist ,@doc ,@body))))
+
+(defun webx-widget-stylesheet (&optional widgets)
+  "Return the concatenated CSS rules of WIDGETS.
+WIDGETS is a list of widget name symbols; nil means every widget."
+  (thread-last (or widgets (reverse (map-keys webx-widget-styles)))
+               (seq-mapcat (lambda (widget)
+                             (alist-get widget webx-widget-styles)))))
+
+(provide 'webx)
+;;; webx.el ends here

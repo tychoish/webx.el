@@ -1,0 +1,108 @@
+(module webx.shell
+  (defun detectSlashPrefix (input)
+    (let ((text (if input input "")))
+      (if (js-call text :startsWith "/")
+        (let ((spaceIdx (js-call text :indexOf " ")))
+          (if (< spaceIdx 0)
+            text
+            nil))
+        nil)))
+
+  (defun createShellState (initialSession)
+    (let ((activeSession (if initialSession initialSession "default"))
+          (transcript (js-array))
+          (history (js-array))
+          (historyPos -1)
+          (completions (js-array))
+          (prompt "> ")
+          (status "ready")
+          (nextReqId 1))
+      (js-object
+        :getSession (lambda () activeSession)
+        :setSession (lambda (id) (setq activeSession id))
+        :getPrompt (lambda () prompt)
+        :getStatus (lambda () status)
+        :getTranscript (lambda () (js-call transcript :slice))
+        :getCompletions (lambda () (js-call completions :slice))
+        :setCompletions (lambda (items)
+          (setq completions (if items (js-call items :slice) (js-array))))
+        :appendEntry (lambda (entry)
+          (js-call transcript :push entry)
+          (when (get entry :prompt) (setq prompt (get entry :prompt)))
+          (when (get entry :status) (setq status (get entry :status)))
+          entry)
+        :replaceTranscript (lambda (items)
+          (setq transcript (if items (js-call items :slice) (js-array))))
+        :recordHistory (lambda (line)
+          (when (and line (not (= line "")))
+            (js-call history :push line))
+          (setq historyPos -1))
+        :prevHistory (lambda ()
+          (if (= (js-length history) 0)
+            ""
+            (progn
+              (setq historyPos
+                (if (< historyPos 0)
+                  (- (js-length history) 1)
+                  (js-call globalThis.Math :max 0 (- historyPos 1))))
+              (aref history historyPos))))
+        :nextHistory (lambda ()
+          (cond
+            ((or (= (js-length history) 0) (< historyPos 0)) "")
+            ((>= (1+ historyPos) (js-length history))
+             (setq historyPos -1)
+             "")
+            (t
+             (setq historyPos (1+ historyPos))
+             (aref history historyPos))))
+        :buildSubmitFrame (lambda (input)
+          (js-object :type "shell:submit"
+                     :session activeSession
+                     :input input))
+        :buildCompleteFrame (lambda (prefix)
+          (let ((rid nextReqId))
+            (setq nextReqId (1+ nextReqId))
+            (js-object :type "shell:complete"
+                       :id rid
+                       :session activeSession
+                       :prefix prefix)))
+        :buildSwitchFrame (lambda (sessionId)
+          (js-object :type "shell:switch" :session sessionId)))))
+
+  (defun mountShell (formEl transcriptEl wsClient state)
+    (let ((inputEl (js-call formEl :querySelector "input, textarea")))
+      (js-call formEl :addEventListener "submit"
+        (lambda (ev)
+          (js-call ev :preventDefault)
+          (let ((line (if inputEl (js-call (get inputEl :value) :trim) "")))
+            (when (not (= line ""))
+              (js-call state :recordHistory line)
+              (js-call wsClient :send
+                (js-call state :buildSubmitFrame line))
+              (when inputEl (put inputEl :value ""))))))
+      (when inputEl
+        (js-call inputEl :addEventListener "keydown"
+          (lambda (ev)
+            (let ((key (get ev :key)))
+              (cond
+                ((= key "ArrowUp")
+                 (js-call ev :preventDefault)
+                 (put inputEl :value (js-call state :prevHistory)))
+                ((= key "ArrowDown")
+                 (js-call ev :preventDefault)
+                 (put inputEl :value (js-call state :nextHistory)))))))
+        (js-call inputEl :addEventListener "input"
+          (lambda ()
+            (let ((prefix (detectSlashPrefix (get inputEl :value))))
+              (when prefix
+                (js-call wsClient :send
+                  (js-call state :buildCompleteFrame prefix)))))))
+      (js-object
+        :renderEntry (lambda (entry)
+          (when transcriptEl
+            (let ((row (js-call (js* "document") :createElement "div")))
+              (put row :className (str "webx-shell-line webx-shell-" (or (get entry :kind) "output")))
+              (put row :textContent (or (get entry :text) ""))
+              (js-call transcriptEl :appendChild row)))))))
+
+  (export detectSlashPrefix createShellState mountShell))

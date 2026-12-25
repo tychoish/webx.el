@@ -1,0 +1,140 @@
+#+TITLE: webx.el
+#+AUTHOR: sam kleinman
+#+EMAIL: sam@tychoish.com
+#+LANGUAGE: en
+#+OPTIONS: toc:2 num:nil
+
+Lisp-first web application framework for Emacs.
+
+* Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+
+=webx.el= provides a shared foundation for building interactive,
+mobile-friendly web applications inside Emacs:
+
+- HTML as =dom.el= sexps (=webx-dom.el=)
+- CSS as alists with nested =@media= rules and Modus Operandi / Vivendi
+  custom properties (=webx-css.el=)
+- Hardened =web-server.el= runtime with multi-chunk =Content-Length=
+  buffering, =:async= response delivery, traversal-safe static asset
+  serving, and a streaming RFC6455 WebSocket hub (=webx-server.el=)
+- Tailnet exposure modes, peer CIDR verification, =Tailscale-User-Login=
+  identity helpers, and CSRF checks (=webx-tailnet.el=)
+- Multiplexed WebSocket shell/REPL protocol (=webx-shell.el=)
+- Central app registry, longest-prefix path router, root =/= launcher,
+  and =annotated-completing-read= app selector (=webx-apps.el=)
+- Pre-built, self-contained Eliscript client runtime modules under
+  =assets/dist/*.mjs= (no Node or Bun needed at runtime)
+
+* Installation
+:PROPERTIES:
+:CUSTOM_ID: installation
+:END:
+
+** ELPAish
+Add =webx= (and optionally =eliscript-mode= for editing =.eli= sources)
+to your ELPAish packages:
+
+#+begin_src emacs-lisp
+(elpaish-install-add-bootstrap-packages '(webx))
+#+end_src
+
+** Manual
+Clone the repository and ensure dependencies (=web-server=,
+=modus-themes=, =annotated-completing-read=) are installed:
+
+#+begin_src bash
+git clone https://github.com/tychoish/webx.el.git ~/src/webx.el
+#+end_src
+
+#+begin_src emacs-lisp
+(add-to-list 'load-path "~/src/webx.el")
+(require 'webx-apps)
+#+end_src
+
+* Quickstart
+:PROPERTIES:
+:CUSTOM_ID: quickstart
+:END:
+
+#+begin_src emacs-lisp
+(webx-defroutes my-app-routes "Routes for my-app.")
+
+(webx-defroute my-app-routes my-app-home (GET "/") (_req)
+  "Render the app home page."
+  (webx-dom-page
+   :title "My App"
+   :header (webx-dom-header "My App")
+   :body (webx-dom-card "Hello" "Served directly from Emacs.")))
+
+(webx-apps-register 'my-app
+  :title "My App"
+  :prefix "/my-app"
+  :description "Example webx application"
+  :routes my-app-routes)
+
+(webx-apps-start :port 8787)
+#+end_src
+
+Use =M-x webx-apps-select= to pick, start, and open any registered app
+in your browser.
+
+* Modules
+:PROPERTIES:
+:CUSTOM_ID: modules
+:END:
+
+| File              | Purpose                                                       |
+|-------------------+---------------------------------------------------------------|
+| =webx.el=         | Request/response structs, route matching, =webx-defroute/widget= |
+| =webx-css.el=     | CSS-as-sexp renderer, Modus palettes, mobile base rules       |
+| =webx-dom.el=     | HTML5 page shell and mobile UI widget builders                |
+| =webx-server.el=  | =web-server.el= wrapper, POST buffering, static files, WS hub |
+| =webx-tailnet.el= | Optional =tailscale.el= integration, CIDR & CSRF middleware   |
+| =webx-shell.el=   | Multiplexed WebSocket REPL/shell session protocol             |
+| =webx-apps.el=    | Central registry, prefix router, =/= launcher, ACR selector   |
+| =frontend/*.eli=  | Eliscript client modules (=ws=, =fuzzy=, =collapse=, =shell=, =mobile=) |
+
+* Tailnet Exposure Modes
+:PROPERTIES:
+:CUSTOM_ID: tailnet
+:END:
+
+Configure =webx-tailnet-mode=:
+
+- =tailscale-serve= (default): bind =127.0.0.1= and permit loopback
+  peers behind =tailscale serve=. Serve rules are managed only by the
+  explicit interactive commands =webx-tailnet-serve-enable=,
+  =webx-tailnet-serve-reset=, and =webx-tailnet-serve-status=.
+- =tailnet-ip=: bind the local node's Tailscale IPv4 address (requires
+  =tailscale.el=) and permit loopback or =100.64.0.0/10= peers.
+- =local-only=: bind =127.0.0.1= and permit loopback peers only.
+
+* Development
+:PROPERTIES:
+:CUSTOM_ID: development
+:END:
+
+Run Elisp tests and strict byte-compilation:
+
+#+begin_src bash
+make test
+make lint
+#+end_src
+
+Rebuild and test the Eliscript client bundles (requires Bun 1.4+):
+
+#+begin_src bash
+bun install --frozen-lockfile
+bun run build:eli
+bun test test/frontend
+#+end_src
+
+* License
+:PROPERTIES:
+:CUSTOM_ID: license
+:END:
+
+GPL-3.0-or-later. See =LICENSE= for details.

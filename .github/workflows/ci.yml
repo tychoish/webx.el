@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: silex/emacs:${{ matrix.emacs-version }}-ci
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        emacs-version:
+          - "29.4"
+          - "30.2"
+          - "31.1"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Lint Source Code
+        uses: tychoish/elisp-ci/lint@main
+        with:
+          elpaish: true
+
+      - name: Run ERT Tests
+        uses: tychoish/elisp-ci@main
+        with:
+          elpaish: true
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build Eliscript bundles
+        run: bun run build:eli
+
+      - name: Run frontend tests
+        run: bun test test/frontend

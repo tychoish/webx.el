@@ -1,0 +1,114 @@
+(module webx.ws
+  (defun computeBackoff (attempt baseMs maxMs)
+    (let* ((base (if baseMs baseMs 250))
+           (cap (if maxMs maxMs 10000))
+           (delay (* base (js-call globalThis.Math :pow 2 attempt))))
+      (js-call globalThis.Math :min cap delay)))
+
+  (defun createWSClient (url options)
+    (let* ((opts (if options options (js-object)))
+           (wsFactory (get opts :createSocket))
+           (baseMs (get opts :baseDelayMs))
+           (maxMs (get opts :maxDelayMs))
+           (maxAttempts (if (get opts :maxAttempts) (get opts :maxAttempts) 8))
+           (onMsg (get opts :onMessage))
+           (onState (get opts :onState))
+           (socket nil)
+           (state "closed")
+           (attempt 0)
+           (closedManually false)
+           (reconnectTimer nil)
+           (topics (new globalThis.Set))
+           (queue (js-array))
+           (setState nil)
+           (flushQueue nil)
+           (replayTopics nil)
+           (scheduleReconnect nil)
+           (connect nil)
+           (send nil)
+           (subscribe nil)
+           (unsubscribe nil)
+           (close nil))
+      (setq setState
+        (lambda (next)
+          (setq state next)
+          (when onState (funcall onState next))))
+      (setq flushQueue
+        (lambda ()
+          (while (and socket (= (get socket :readyState) 1) (> (js-length queue) 0))
+            (js-call socket :send (js-call queue :shift)))))
+      (setq replayTopics
+        (lambda ()
+          (js-call topics :forEach
+            (lambda (topic)
+              (when (and socket (= (get socket :readyState) 1))
+                (js-call socket :send
+                  (js-call globalThis.JSON :stringify
+                    (js-object :type "subscribe" :topic topic))))))))
+      (setq scheduleReconnect
+        (lambda ()
+          (when (and (not closedManually) (< attempt maxAttempts))
+            (let ((delay (computeBackoff attempt baseMs maxMs)))
+              (setq attempt (1+ attempt))
+              (funcall setState "reconnecting")
+              (setq reconnectTimer
+                (funcall globalThis.setTimeout (lambda () (funcall connect)) delay))))))
+      (setq connect
+        (lambda ()
+          (setq closedManually false)
+          (funcall setState "connecting")
+          (setq socket
+            (if wsFactory
+              (funcall wsFactory url)
+              (new globalThis.WebSocket url)))
+          (put socket :onopen
+            (lambda ()
+              (setq attempt 0)
+              (funcall setState "open")
+              (funcall replayTopics)
+              (funcall flushQueue)))
+          (put socket :onmessage
+            (lambda (ev)
+              (when onMsg (funcall onMsg (get ev :data)))))
+          (put socket :onclose
+            (lambda ()
+              (funcall setState "closed")
+              (funcall scheduleReconnect)))
+          (put socket :onerror
+            (lambda () nil))
+          socket))
+      (setq send
+        (lambda (payload)
+          (let ((raw (if (= (js* "typeof payload") "string")
+                       payload
+                       (js-call globalThis.JSON :stringify payload))))
+            (if (and socket (= (get socket :readyState) 1))
+              (js-call socket :send raw)
+              (js-call queue :push raw)))))
+      (setq subscribe
+        (lambda (topic)
+          (js-call topics :add topic)
+          (funcall send (js-object :type "subscribe" :topic topic))))
+      (setq unsubscribe
+        (lambda (topic)
+          (js-call topics :delete topic)
+          (funcall send (js-object :type "unsubscribe" :topic topic))))
+      (setq close
+        (lambda ()
+          (setq closedManually t)
+          (when reconnectTimer
+            (funcall globalThis.clearTimeout reconnectTimer)
+            (setq reconnectTimer nil))
+          (when socket
+            (js-call socket :close))
+          (funcall setState "closed")))
+      (js-object
+        :connect connect
+        :send send
+        :subscribe subscribe
+        :unsubscribe unsubscribe
+        :close close
+        :getState (lambda () state)
+        :getQueueSize (lambda () (js-length queue)))))
+
+  (export computeBackoff createWSClient))

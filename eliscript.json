@@ -1,0 +1,13 @@
+{
+  "sourceRoot": "frontend",
+  "entries": [
+    "ws.eli",
+    "fuzzy.eli",
+    "collapse.eli",
+    "shell.eli",
+    "mobile.eli"
+  ],
+  "outDir": "assets/raw",
+  "portableEntries": [],
+  "cache": false
+}

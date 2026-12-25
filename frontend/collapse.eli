@@ -1,0 +1,94 @@
+(module webx.collapse
+  (defun loadInitial (storage key)
+    (let ((map (new globalThis.Object)))
+      (when (and storage key)
+        (let ((raw (js-call storage :getItem key)))
+          (when raw
+            (let ((parsed (js-call globalThis.JSON :parse raw)))
+              (when parsed
+                (setq map parsed))))))
+      map))
+
+  (defun createCollapseStore (options)
+    (let* ((opts (if options options (js-object)))
+           (storageKey (if (get opts :key) (get opts :key) "webx.collapse"))
+           (storage (if (get opts :storage)
+                      (get opts :storage)
+                      (js* "typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null")))
+           (state (loadInitial storage storageKey))
+           (save nil)
+           (isOpen nil)
+           (setOpen nil)
+           (toggle nil)
+           (expandAll nil)
+           (collapseAll nil)
+           (collapseToDepth nil)
+           (snapshot nil))
+      (setq save
+        (lambda ()
+          (when storage
+            (js-call storage :setItem storageKey
+              (js-call globalThis.JSON :stringify state)))))
+      (setq isOpen
+        (lambda (id fallback)
+          (if (js-call globalThis.Object.prototype.hasOwnProperty :call state id)
+            (not (not (js* "state[id]")))
+            (not (not fallback)))))
+      (setq setOpen
+        (lambda (id open)
+          (js* "state[id] = Boolean(open)")
+          (funcall save)
+          (js* "state[id]")))
+      (setq toggle
+        (lambda (id fallback)
+          (funcall setOpen id (not (funcall isOpen id fallback)))))
+      (setq expandAll
+        (lambda (ids)
+          (let ((idx 0))
+            (while (< idx (js-length ids))
+              (js* "state[ids[idx]] = true")
+              (setq idx (1+ idx))))
+          (funcall save)))
+      (setq collapseAll
+        (lambda (ids)
+          (let ((idx 0))
+            (while (< idx (js-length ids))
+              (js* "state[ids[idx]] = false")
+              (setq idx (1+ idx))))
+          (funcall save)))
+      (setq collapseToDepth
+        (lambda (entries maxDepth)
+          (let ((idx 0))
+            (while (< idx (js-length entries))
+              (let* ((entry (aref entries idx))
+                     (id (get entry :id))
+                     (depth (get entry :depth)))
+                (js* "state[id] = depth < maxDepth"))
+              (setq idx (1+ idx))))
+          (funcall save)))
+      (setq snapshot
+        (lambda () (js-call globalThis.Object :assign (js-object) state)))
+      (js-object
+        :isOpen isOpen
+        :setOpen setOpen
+        :toggle toggle
+        :expandAll expandAll
+        :collapseAll collapseAll
+        :collapseToDepth collapseToDepth
+        :snapshot snapshot)))
+
+  (defun bindDisclosures (root store)
+    (let* ((container (if root root (js* "document")))
+           (nodes (js-call container :querySelectorAll "[data-webx-collapse-id]"))
+           (idx 0))
+      (while (< idx (js-length nodes))
+        (let* ((el (aref nodes idx))
+               (id (js-call el :getAttribute "data-webx-collapse-id")))
+          (put el :open (js-call store :isOpen id (get el :open)))
+          (js-call el :addEventListener "toggle"
+            (lambda ()
+              (js-call store :setOpen id (get el :open)))))
+        (setq idx (1+ idx)))
+      (js-length nodes)))
+
+  (export createCollapseStore bindDisclosures))

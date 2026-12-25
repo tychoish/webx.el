@@ -1,0 +1,56 @@
+(module webx.fuzzy
+  (defun isBoundary (ch)
+    (or (= ch " ") (= ch "-") (= ch "_") (= ch "/") (= ch ".") (= ch ":")))
+
+  (defun fuzzyScore (query candidate)
+    (let* ((q (js-call (if query query "") :toLowerCase))
+           (c (if candidate candidate ""))
+           (cl (js-call c :toLowerCase))
+           (ql (js-length q))
+           (len (js-length c)))
+      (cond
+        ((= ql 0)
+         (js-object :matched t :score 0 :indices (js-array)))
+        ((> ql len)
+         (js-object :matched false :score -1 :indices (js-array)))
+        (t
+         (let ((qi 0)
+               (ci 0)
+               (score 0)
+               (prev -2)
+               (indices (js-array)))
+           (while (and (< qi ql) (< ci len))
+             (when (= (js-call q :charAt qi) (js-call cl :charAt ci))
+               (js-call indices :push ci)
+               (setq score (+ score 10))
+               (when (= ci (1+ prev))
+                 (setq score (+ score 15)))
+               (when (or (= ci 0) (isBoundary (js-call c :charAt (- ci 1))))
+                 (setq score (+ score 12)))
+               (setq prev ci)
+               (setq qi (1+ qi)))
+             (setq ci (1+ ci)))
+           (if (= qi ql)
+             (js-object :matched t
+                        :score (- score (- len ql))
+                        :indices indices)
+             (js-object :matched false :score -1 :indices (js-array))))))))
+
+  (defun fuzzyFilter (query items keyFn)
+    (let* ((getKey (if keyFn keyFn (lambda (item) (str item))))
+           (matches (js-array))
+           (idx 0))
+      (while (< idx (js-length items))
+        (let* ((item (aref items idx))
+               (res (fuzzyScore query (funcall getKey item))))
+          (when (get res :matched)
+            (js-call matches :push
+              (js-object :item item
+                         :score (get res :score)
+                         :indices (get res :indices)))))
+        (setq idx (1+ idx)))
+      (js-call matches :sort
+        (lambda (a b) (- (get b :score) (get a :score))))
+      matches))
+
+  (export fuzzyScore fuzzyFilter))

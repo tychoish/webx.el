@@ -1,0 +1,14 @@
+{
+  "name": "webx-frontend",
+  "private": true,
+  "type": "module",
+  "description": "Eliscript client runtime for webx.el",
+  "scripts": {
+    "build:eli": "eliscript-build --config eliscript.json && bun scripts/bundle-dist.mjs",
+    "check:eli": "eliscript-check --config eliscript.json",
+    "test": "bun test test/frontend"
+  },
+  "devDependencies": {
+    "eliscript": "0.1.6"
+  }
+}
