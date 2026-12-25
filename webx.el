@@ -163,13 +163,33 @@ vectors for arrays.  STATUS and HEADERS are as in `webx-html'."
   (webx-json (list :error (or message (format "HTTP %d" status)))
              :status status))
 
+(defconst webx--dom-print-escapes-p
+  (and (string-match-p
+        "&lt;"
+        (with-temp-buffer (dom-print '(p nil "<")) (buffer-string)))
+       t)
+  "Non-nil when `dom-print' escapes HTML entities in text nodes.")
+
+(defun webx--dom-escape-node (node)
+  "Return a copy of `dom' NODE with text nodes entity-escaped.
+Used on Emacs 29 where `dom-print' prints raw text nodes."
+  (cond
+   ((stringp node) (url-insert-entities-in-string node))
+   ((consp node)
+    (cons (car node)
+          (cons (cadr node)
+                (seq-map #'webx--dom-escape-node (cddr node)))))
+   (t node)))
+
 (defun webx-dom-to-string (node)
   "Return `dom' NODE printed as an HTML5 document or fragment string.
 An `html' root element is preceded by a doctype."
   (with-temp-buffer
     (when (eq (car-safe node) 'html)
       (insert "<!DOCTYPE html>\n"))
-    (dom-print node)
+    (dom-print (if webx--dom-print-escapes-p
+                   node
+                 (webx--dom-escape-node node)))
     (buffer-string)))
 
 (defun webx-response-normalize (value)
