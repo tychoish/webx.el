@@ -453,8 +453,9 @@ with `:opcode', `:payload', and `:rest'."
                         (error (webx-error 500 (error-message-string err))))))
           (if (eq result :async)
               (progn
-                (setf (process-plist proc)
-                      (plist-put (process-plist proc) :webx-async-server server))
+                (set-process-plist
+                 proc
+                 (plist-put (process-plist proc) :webx-async-server server))
                 :keep-alive)
             (webx-server-send-response proc result)
             nil))))))
