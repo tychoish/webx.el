@@ -181,16 +181,57 @@ Used on Emacs 29 where `dom-print' prints raw text nodes."
                 (seq-map #'webx--dom-escape-node (cddr node)))))
    (t node)))
 
+(defun webx--dom-raw-text (node source replacements)
+  "Copy NODE, storing raw text in REPLACEMENTS for printing.
+SOURCE is the printed original tree, used to exclude token collisions.
+REPLACEMENTS is a symbol holding an alist of placeholder/text pairs.
+Reject enclosing end tags and script HTML comment transitions."
+  (if (not (consp node))
+      node
+    (if (memq (car node) '(style script))
+        (let ((text (mapconcat #'identity (cddr node) ""))
+              (token (make-temp-name "webx-raw-")))
+          (while (or (string-search token source)
+                     (assoc token (symbol-value replacements)))
+            (setq token (make-temp-name "webx-raw-")))
+          (when (or (let ((case-fold-search t))
+                      (string-match-p
+                       (concat "</" (symbol-name (car node)) "[ \t\r\n\f/>]")
+                       text))
+                    (and (eq (car node) 'script)
+                         (string-match-p "<!--" text)))
+            (user-error "Unsafe HTML delimiter in raw style/script text"))
+          (set replacements (cons (cons token text) (symbol-value replacements)))
+          (list (car node) (cadr node) token))
+      (cons (car node)
+            (cons (cadr node)
+                  (seq-map (lambda (child)
+                             (webx--dom-raw-text child source replacements))
+                           (cddr node)))))))
+
+(defvar webx--dom-raw-replacements nil
+  "Dynamically bound raw text substitutions during DOM rendering.")
+
 (defun webx-dom-to-string (node)
   "Return `dom' NODE printed as an HTML5 document or fragment string.
-An `html' root element is preceded by a doctype."
-  (with-temp-buffer
-    (when (eq (car-safe node) 'html)
-      (insert "<!DOCTYPE html>\n"))
-    (dom-print (if webx--dom-print-escapes-p
-                   node
-                 (webx--dom-escape-node node)))
-    (buffer-string)))
+An `html' root element is preceded by a doctype.  Style and script text
+is preserved verbatim; enclosing end tags and script HTML comments
+are rejected."
+  (let* ((webx--dom-raw-replacements nil)
+         (prepared (webx--dom-raw-text node (prin1-to-string node)
+                                       'webx--dom-raw-replacements)))
+    (with-temp-buffer
+      (when (eq (car-safe node) 'html)
+        (insert "<!DOCTYPE html>\n"))
+      (dom-print (if webx--dom-print-escapes-p
+                     prepared
+                   (webx--dom-escape-node prepared)))
+      (let ((case-fold-search nil))
+        (dolist (pair webx--dom-raw-replacements)
+          (goto-char (point-min))
+          (when (search-forward (car pair) nil t)
+            (replace-match (cdr pair) t t))))
+      (buffer-string))))
 
 (defun webx-response-normalize (value)
   "Coerce handler return VALUE into a `webx-response'.
