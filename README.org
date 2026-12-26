@@ -138,3 +138,29 @@ bun test test/frontend
 :END:
 
 GPL-3.0-or-later. See =LICENSE= for details.
+
+* Portable interfaces and REST resources
+:PROPERTIES:
+:CUSTOM_ID: portable-interfaces
+:END:
+
+Read [[file:docs/interface-standards.org][interface standards]] for component contracts, text-browser behavior,
+Modus tokens, HTTP resources and embedded delivery. Shared agent guidance lives
+in =~/garen/robots/skills/webx-ui/SKILL.md=.
+
+=webx-dom-search= builds a labeled GET form; =webx-dom-results= builds linked
+results or an empty message. =webx-resource-routes= creates ordinary collection
+and member HTTP routes from storage callbacks, with explicit authorization for
+writes. See [[file:examples/webx-catalog.el][the catalog example]] for a complete page and read-only API.
+
+#+begin_src emacs-lisp
+(require 'webx-server)
+(load-file "examples/webx-catalog.el")
+;; Hosted, including working GET search and JSON resource endpoints:
+(setq my-catalog-server
+      (webx-server-start :port 8788 :routes (webx-catalog-routes)))
+;; Static snapshot, embedded CSS, no server-dependent controls:
+(webx-dom-export (webx-catalog-page) "/tmp/catalog.html")
+;; Stop only the server created above:
+(webx-server-stop my-catalog-server)
+#+end_src

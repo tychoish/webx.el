@@ -1,0 +1,103 @@
+#+TITLE: Webx interface standards
+#+AUTHOR: sam kleinman
+#+LANGUAGE: en
+#+OPTIONS: toc:2 num:nil
+
+Build each screen as a pure function returning dom.el data. Keep data access in
+handlers and pass values to components. Use =webx-defwidget= when a component
+owns CSS; compose existing =webx-dom-*= functions before adding new abstractions.
+HTML and CSS remain Lisp data, using the same rule shape as Elpaish.
+
+* Baseline and enhancement
+:PROPERTIES:
+:CUSTOM_ID: baseline-and-enhancement
+:END:
+
+Every reading and navigation operation must work with CSS and JavaScript
+unavailable. Use headings, lists, real links and labeled GET forms. Supply the
+initial content on the server. Keep URLs for queries and selected resources so
+reload, Back and copying links work. =webx-dom-search= and =webx-dom-results=
+provide the shared search/list contract. Give every search input a unique ID.
+An empty result gets a short message rather than empty chrome.
+
+Use =webx-dom-page=, =webx-dom-header=, and link-based =webx-dom-nav= for the
+shell. Optional actions, descriptions and navigation are omitted when absent.
+Essential content must never live exclusively in a dialog or closed drawer.
+Native disclosures need a readable expanded fallback in text browsers.
+Client-only actions must state their JavaScript requirement when unavailable.
+
+Use Modus tokens through =webx-css-base-stylesheet=; honor system light/dark
+preferences and the explicit data-theme override. Preserve visible keyboard
+focus, distinguish links without relying on color, and use clear borders.
+Layouts must work at 320px and desktop widths, with 44px touch targets.
+
+Eliscript modules in =frontend/= enhance the server document with collapse,
+mobile, fuzzy search and WebSocket behavior. Reuse their contracts rather than
+introducing another component state system. React compilation is future work;
+pure functions and explicit properties preserve that option.
+
+* HTTP contract
+:PROPERTIES:
+:CUSTOM_ID: http-contract
+:END:
+
+Expose each application resource through ordinary HTTP routes returning JSON,
+independently of the UI and WebSocket transport. GET is read-only; creation
+uses POST, replacement PUT, partial edits PATCH and deletion DELETE. Existing
+clients may retain compatibility routes while canonical resources are added.
+Use stable resource IDs, documented query parameters, explicit status codes,
+and JSON errors. Authenticate and authorize on the server; retain CSRF checks
+for cookie-authenticated mutations. Return the saved representation after edits.
+Document pagination and deterministic ordering for collections. WebSockets
+notify clients to refresh resources; they must not be the sole data interface.
+Use =webx-resource-routes= from =webx-resource.el= for collection/member routes.
+Supply callbacks for the operations supported by the application; unsupported
+methods return 405. Callbacks receive the ordinary request and return JSON data,
+a response with custom status/headers, or =:async=. Creation defaults to 201,
+missing member reads to 404, and deletion to empty 204. An explicit authorization
+callback is required for writes and runs before storage callbacks; it must check
+identity, resource permissions and CSRF. Listing callbacks own stable ordering,
+filtering and bounded pagination. Mount generated routes through =webx-apps=.
+
+Dynamic OpenAPI generation is deferred as the original stretch goal: handlers
+currently have no request/response schemas, so generated specifications would
+misrepresent their contracts. React compilation is likewise an optional future
+backend; existing Eliscript modules remain the supported enhancement path.
+
+* Static and embedded delivery
+:PROPERTIES:
+:CUSTOM_ID: static-and-embedded-delivery
+:END:
+
+=webx-dom-export= writes a page as UTF-8 HTML with its embedded styles. It does
+not fetch resources, rewrite URLs or bundle scripts. Pass precomputed content,
+portable links and no live-data scripts for a standalone export. A static
+snapshot should show its generation date when data freshness matters.
+
+Telegram mini-apps, mobile browsers and embedded desktop views share the same
+server document and HTTP resources. Put Telegram bridge behavior behind feature
+detection; core navigation remains usable without it. Embedded clients must
+not bypass authentication or CSRF controls.
+
+* Consumer adoption order
+:PROPERTIES:
+:CUSTOM_ID: consumer-adoption-order
+:END:
+
+1. Webx: components, rendering/export safety, standards and agent instructions.
+2. Denote Web: server-rendered search/results and note reading; enhance existing
+   URLs with Eliscript while retaining saved filters and JSON resources.
+3. Elpaish: separate named package streams (Emacs, EAF, Android), each with its
+   own index, installation instructions and artifact links. Share navigation
+   and tokens; keep documentation a distinct optional section. Preserve
+   existing package URLs and generated output compatibility.
+
+* Acceptance
+:PROPERTIES:
+:CUSTOM_ID: acceptance
+:END:
+
+Run isolated ERT for escaping, labels, native link/form behavior, empty state
+and UTF-8 export; inspect output in EWW and a modern browser at mobile/desktop
+widths. Run existing backend and frontend suites before consumer adoption.
+Test light/dark mode, keyboard focus, disabled JavaScript and HTTP errors.
