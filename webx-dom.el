@@ -209,6 +209,45 @@ submit button."
               (button ((type . "submit") (class . "webx-btn"))
                       ,submit-label))))
 
+(cl-defun webx-dom-search (action &key (query "") (name "q")
+                                (label "Search") (id "webx-search"))
+  "Build a labeled GET search form targeting ACTION.
+QUERY is the current value of parameter NAME.  LABEL names the input
+and submit button.  ID must be unique within the containing page."
+  `(form ((action . ,action) (method . "get") (role . "search"))
+         (label ((for . ,id)) ,label)
+         (input ((id . ,id) (type . "search") (name . ,name)
+                 (value . ,query)))
+         (button ((type . "submit")) ,label)))
+
+(cl-defun webx-dom-results (items &key (empty-message "No results."))
+  "Build a semantic linked result list from ITEMS.
+Each item has :title and :href, with optional plain text :description.
+Render EMPTY-MESSAGE instead of an empty list when ITEMS is nil."
+  (if (null items)
+      `(p ((class . "webx-empty") (role . "status")) ,empty-message)
+    `(ul ((class . "webx-results"))
+         ,@(seq-map
+            (lambda (item)
+              `(li nil
+                   (a ((href . ,(plist-get item :href)))
+                      ,(plist-get item :title))
+                   ,@(when (plist-get item :description)
+                       `((p nil ,(plist-get item :description))))))
+            items))))
+
+(defun webx-dom-export (page file)
+  "Write PAGE as standalone UTF-8 HTML to FILE and return its path.
+PAGE should be built with `webx-dom-page'.  Styles are embedded by that
+builder.  This exports the supplied DOM without fetching data, copying
+assets, or rewriting URLs; callers must supply portable links and omit
+scripts that depend on a running server."
+  (let ((coding-system-for-write 'utf-8-unix)
+        (path (expand-file-name file)))
+    (with-temp-file path
+      (insert (webx-dom-render page)))
+    path))
+
 (provide 'webx-dom)
 
 ;; Local Variables:

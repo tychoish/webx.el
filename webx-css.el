@@ -190,7 +190,9 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (overflow-x . "hidden")
       (background . "var(--bg-main)")
       (color . "var(--fg-main)"))
-     (a (color . "var(--fg-link)") (text-decoration . "none"))
+     (a (color . "var(--fg-link)") (text-decoration . "underline"))
+     (":focus-visible"
+      (outline . "2px solid var(--accent)") (outline-offset . "3px"))
      ("a:hover" (text-decoration . "underline"))
      ("code,pre" (font-family . "var(--font-mono)"))
      (code
