@@ -48,7 +48,12 @@ clients may retain compatibility routes while canonical resources are added.
 Use stable resource IDs, documented query parameters, explicit status codes,
 and JSON errors. Authenticate and authorize on the server; retain CSRF checks
 for cookie-authenticated mutations. Return the saved representation after edits.
-Document pagination and deterministic ordering for collections. WebSockets
+Document pagination and deterministic ordering for collections. For JSON
+payloads that will be returned as JSON, call =(webx-request-json request 'array)=
+to preserve nested and empty arrays as vectors. The default list representation
+remains available for existing Lisp callers. Invalid JSON and =user-error=
+produce 400 responses; internal errors are logged locally with a generic 500
+response. Method mismatches include an =Allow= header. WebSockets
 notify clients to refresh resources; they must not be the sole data interface.
 Use =webx-resource-routes= from =webx-resource.el= for collection/member routes.
 Supply callbacks for the operations supported by the application; unsupported

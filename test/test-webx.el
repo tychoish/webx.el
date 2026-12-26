@@ -117,7 +117,8 @@
                     (webx-dispatch routes (webx-request-create :method 'POST :path "/item/42")))))
     (let ((err (webx-dispatch routes (webx-request-create :method 'POST :path "/boom"))))
       (should (= 500 (webx-response-status err)))
-      (should (string-match-p "kaboom" (webx-response-body err))))
+      (should-not (string-match-p "kaboom" (webx-response-body err)))
+      (should (string-match-p "Internal server error" (webx-response-body err))))
     (should (eq :async
                 (webx-dispatch routes (webx-request-create :method 'GET :path "/wait"))))))
 

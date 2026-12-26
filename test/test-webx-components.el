@@ -27,7 +27,8 @@
     (should (equal (dom-attr (car (dom-by-tag node 'a)) 'href) "/notes/1"))
     (should (string-match-p "&lt;Note&gt;" (webx-dom-render node)))
     (should (equal (dom-text (car (dom-by-tag node 'p))) "Body")))
-  (should (equal (dom-text (webx-dom-results nil)) "No results.")))
+  (should (equal (dom-text (webx-dom-results nil)) "No results."))
+  (should (equal (dom-text (webx-dom-results [])) "No results.")))
 
 (ert-deftest webx-components-export ()
   (let ((file (make-temp-file "webx-export-" nil ".html")))

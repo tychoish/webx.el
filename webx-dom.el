@@ -224,7 +224,7 @@ and submit button.  ID must be unique within the containing page."
   "Build a semantic linked result list from ITEMS.
 Each item has :title and :href, with optional plain text :description.
 Render EMPTY-MESSAGE instead of an empty list when ITEMS is nil."
-  (if (null items)
+  (if (seq-empty-p items)
       `(p ((class . "webx-empty") (role . "status")) ,empty-message)
     `(ul ((class . "webx-results"))
          ,@(seq-map

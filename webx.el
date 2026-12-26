@@ -102,15 +102,17 @@ NAME is a string or keyword and matches case-insensitively."
   (concat (string-remove-suffix "/" (webx-request-prefix request))
           (webx-request-path request)))
 
-(defun webx-request-json (request)
+(defun webx-request-json (request &optional array-type)
   "Parse the body of REQUEST as JSON and return a plist.
-Return nil when the body is empty.  Signal `json-parse-error' when the
-body is not valid JSON."
+Return nil when the body is empty.  Signal `json-error' when the body
+is not valid JSON.  ARRAY-TYPE is `list' (the compatibility default) or
+`array' for vectors.  Prefer `array' for JSON round trips: vectors
+preserve empty arrays and are accepted by `webx-json'."
   (let ((body (webx-request-body request)))
     (unless (string-empty-p body)
       (json-parse-string (decode-coding-string body 'utf-8)
                          :object-type 'plist
-                         :array-type 'list
+                         :array-type (or array-type 'list)
                          :null-object nil
                          :false-object :false))))
 
@@ -333,18 +335,25 @@ without params is (nil) rather than nil.  HEAD matches GET routes."
                 (cons route (car match))))
             routes))
 
-(defun webx--path-matches-other-method-p (routes path)
-  "Return non-nil when some route in ROUTES matches PATH for any method."
-  (seq-some (lambda (route)
-              (webx--match-segments (webx-route-segments route)
-                                    (webx--split-path path)))
-            routes))
+(defun webx--allowed-methods (routes path)
+  "Return distinct HTTP methods from ROUTES matching PATH.
+Include HEAD when a GET route is available."
+  (delete-dups
+   (seq-mapcat
+    (lambda (route)
+      (when (webx--match-segments (webx-route-segments route)
+                                  (webx--split-path path))
+        (if (eq (webx-route-method route) 'GET)
+            '(GET HEAD)
+          (list (webx-route-method route)))))
+    routes)))
 
 (defun webx-dispatch (routes request)
   "Dispatch REQUEST to the first matching route in ROUTES.
 Return a `webx-response' or `:async'.  Unmatched paths yield 404 and
-paths that match only another method yield 405.  Handler errors yield
-a 500 response instead of propagating."
+paths that match only another method yield 405 with an Allow header.
+User input and JSON parsing errors yield 400; other handler errors
+yield a 500 response instead of propagating."
   (let ((method (webx-request-method request))
         (path (webx-request-path request)))
     (if-let* ((found (webx-find-route routes method path)))
@@ -353,9 +362,16 @@ a 500 response instead of propagating."
           (condition-case err
               (webx-response-normalize
                (funcall (webx-route-handler (car found)) request))
-            (error (webx-error 500 (error-message-string err)))))
-      (if (webx--path-matches-other-method-p routes path)
-          (webx-error 405 "Method not allowed")
+            (user-error (webx-error 400 (error-message-string err)))
+            (json-error (webx-error 400 "Invalid JSON request body"))
+            (error
+             (message "webx handler error: %s" (error-message-string err))
+             (webx-error 500 "Internal server error"))))
+      (if-let* ((methods (webx--allowed-methods routes path)))
+          (let ((response (webx-error 405 "Method not allowed")))
+            (push (cons "Allow" (mapconcat #'symbol-name methods ", "))
+                  (webx-response-headers response))
+            response)
         (webx-error 404 "Not found")))))
 
 (defmacro webx-defroutes (table &optional docstring)
