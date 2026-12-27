@@ -1,8 +1,8 @@
 import { readdirSync, mkdirSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const rawDir = resolve("assets/raw");
-const distDir = resolve("assets/dist");
+const rawDir = resolve(process.argv[2] ?? "assets/raw");
+const distDir = resolve(process.argv[3] ?? "assets/dist");
 
 if (!existsSync(rawDir)) {
   throw new Error(`Missing Eliscript output directory: ${rawDir}`);
