@@ -91,6 +91,7 @@ in your browser.
 | =webx.el=         | Request/response structs, route matching, =webx-defroute/widget= |
 | =webx-css.el=     | CSS-as-sexp renderer, Modus palettes, mobile base rules       |
 | =webx-dom.el=     | HTML5 page shell and mobile UI widget builders                |
+| =webx-view.el=    | Semantic workspace, command menu, metadata, breadcrumbs, prose |
 | =webx-server.el=  | =web-server.el= wrapper, POST buffering, static files, WS hub |
 | =webx-tailnet.el= | Optional =tailscale.el= integration, CIDR & CSRF middleware   |
 | =webx-shell.el=   | Multiplexed WebSocket REPL/shell session protocol             |
@@ -164,3 +165,35 @@ writes. See [[file:examples/webx-catalog.el][the catalog example]] for a complet
 ;; Stop only the server created above:
 (webx-server-stop my-catalog-server)
 #+end_src
+
+* Semantic reading and workspace components
+:PROPERTIES:
+:CUSTOM_ID: semantic-reading-components
+:END:
+
+Require =webx-view= for high-level components with plain =webx-*= names.
+Content and ordered records are application data; components own native
+markup and accessibility wiring. Existing DOM builders remain supported.
+
+#+begin_src emacs-lisp
+(require 'webx-view)
+(webx-dom-page
+ :title "Reading"
+ :styles (list (webx-view-stylesheet))
+ :body (webx-workspace
+        :id "reading"
+        :navigation (webx-breadcrumbs
+                     '((:label "Library" :href "/notes")
+                       (:label "Example" :current t)))
+        :content (webx-prose '("A plain-text paragraph.") :title "Example")
+        :inspector (webx-metadata '(("Status" . "Draft") ("Count" . 0)))))
+#+end_src
+
+=webx-command-menu= creates an optional search dialog. Shared Eliscript
+=workspace=, =command-menu=, =presentation=, =tabs= and =cache= modules
+provide interaction controllers and structured presentation; each has explicit
+adapters and disposable listeners. See [[file:docs/interface-standards.org::#semantic-components][component contracts]] and
+[[file:docs/client-components.org][client component examples]] for configuration. Server-rendered native navigation remains the
+baseline. Imported note parsing, authorization, identity and formatting remain
+application responsibilities. Schema-bound forms/OpenAPI generation are
+separate planned work.

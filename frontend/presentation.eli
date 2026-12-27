@@ -1,0 +1,30 @@
+(module webx.presentation
+  (defun element (doc tag text)
+    (let ((node (js-call doc :createElement tag)))
+      (when (not (= text undefined)) (put node :textContent (if (= text nil) "" text))) node))
+  (defun renderMetadata (doc pairs options)
+    (let* ((opts (or options (js-object))) (details (element doc "details" undefined))
+           (fields (element doc "dl" undefined)))
+      (put details :open (not (= (get opts :open) false)))
+      (when (get opts :className) (js-call details :setAttribute "class" (get opts :className)))
+      (js-call pairs :forEach (lambda (pair) (js-call fields :append (element doc "dt" (aref pair 0)) (element doc "dd" (if (= (aref pair 1) undefined) "—"
+                                                               (if (= (aref pair 1) nil) "null"
+                                                                 (str (aref pair 1))))))))
+      (js-call details :append (element doc "summary" (or (get opts :summary) "Metadata")) fields) details))
+  (defun renderBreadcrumbs (doc items options)
+    (let* ((opts (or options (js-object))) (nav (element doc "nav" undefined)))
+      (js-call nav :setAttribute "aria-label" (or (get opts :label) "Breadcrumb"))
+      (when (get opts :className) (js-call nav :setAttribute "class" (get opts :className)))
+      (js-call items :forEach
+        (lambda (item index)
+          (when (> index 0) (let ((separator (element doc "span" "/"))) (js-call separator :setAttribute "aria-hidden" "true") (js-call nav :append separator)))
+          (let ((node (element doc (if (and (get item :href) (not (get item :current))) "a" "span") (get item :label))))
+            (when (and (get item :href) (not (get item :current))) (put node :href (get item :href)))
+            (when (get item :identifier) (js-call node :setAttribute "data-identifier" (get item :identifier)))
+            (when (get item :current) (js-call node :setAttribute "aria-current" "page"))
+            (when (and (get item :onActivate) (not (get item :current)))
+              (js-call node :addEventListener "click"
+                (lambda (event) (unless (or (get event :ctrlKey) (get event :metaKey) (get event :shiftKey) (get event :altKey))
+                                  (js-call event :preventDefault) (funcall (get item :onActivate) event)))))
+            (js-call nav :append node)))) nav))
+  (export renderMetadata renderBreadcrumbs))

@@ -3,9 +3,11 @@
 #+LANGUAGE: en
 #+OPTIONS: toc:2 num:nil
 
-Build each screen as a pure function returning dom.el data. Keep data access in
-handlers and pass values to components. Use =webx-defwidget= when a component
-owns CSS; compose existing =webx-dom-*= functions before adding new abstractions.
+Build each screen as a pure function composing semantic views. Keep data access
+in handlers and pass records to components. Prefer plain =webx-*= authoring
+functions from =webx-view.el=; their current DOM representation is an
+implementation detail. Existing =webx-dom-*= helpers remain compatible for
+lower-level composition. Use =webx-defwidget= when a component owns CSS.
 HTML and CSS remain Lisp data, using the same rule shape as Elpaish.
 
 * Baseline and enhancement
@@ -35,6 +37,41 @@ Eliscript modules in =frontend/= enhance the server document with collapse,
 mobile, fuzzy search and WebSocket behavior. Reuse their contracts rather than
 introducing another component state system. React compilation is future work;
 pure functions and explicit properties preserve that option.
+
+* Semantic components and shared interactions
+:PROPERTIES:
+:CUSTOM_ID: semantic-components
+:END:
+
+Require =webx-view= for =webx-workspace=, =webx-command-menu=,
+=webx-metadata=, =webx-breadcrumbs= and =webx-prose=. These pure functions
+own markup, accessibility relationships and component-scoped identities.
+They do not fetch records, infer APIs, parse note formats or select a
+product's font. Include =(webx-view-stylesheet)= in the page's =:styles=.
+Use a unique =:id= for each workspace/menu. Empty metadata and breadcrumbs
+produce no chrome. Strings are escaped; =webx-prose= accepts plain text,
+never unsanitized imported HTML. Importers own that explicit trust boundary.
+
+Shared Eliscript controllers are served from =/_webx/assets/=. A
+=createWorkspace= factory owns pane defaults, persisted choices and listener
+cleanup. Explicit user choices survive resizing; mobile selection may close
+panes without persisting that automatic closure. Its =afterNavigate= call
+distinguishes selection from background refresh, which must retain focus and
+reading state. =createCommandMenu= owns focus, active-descendant selection,
+arrow/Enter/Escape behavior, empty state and cleanup; callers supply records,
+search/render adapters and a selection callback. Keep a visible search action
+for touch and hide keyboard hints where input is coarse.
+
+=createTabs= scopes queries and state to one component root. Persistent reading
+content must not be accidentally hidden by unrelated tabs. =createMetadataCache=
+provides versioned, validated storage, timestamps and freshness; callers own
+repository/access-scope keys, refresh/retry state and invalidation policy.
+Metadata caching does not imply offline document-body availability. See the
+shared skill's interaction-review reference for iteration and acceptance cases.
+
+DOM/CSS and enhancement configuration stay below ordinary page authoring;
+application records and actions stay above it. These components do not yet
+supply operation-bound forms or generated OpenAPI contracts.
 
 * HTTP contract
 :PROPERTIES:

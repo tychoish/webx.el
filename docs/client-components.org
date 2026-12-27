@@ -1,0 +1,161 @@
+#+TITLE: Webx client component contracts
+#+OPTIONS: toc:2 num:nil
+
+* Loading and lifecycle
+:PROPERTIES:
+:CUSTOM_ID: loading
+:END:
+
+The Eliscript sources under =frontend/= compile to browser ESM served at
+=/_webx/assets/=. Import only the modules an application needs. Factories accept
+application-owned DOM roots or explicit elements; they do not fetch data,
+interpret domain identifiers, or start servers. Retain each returned controller
+and call its =destroy()= when unmounting the application. Refreshing data does
+not require constructing another controller. Do not register global listeners
+on each note render. Native links and server-rendered content remain the baseline.
+
+* Workspace
+:PROPERTIES:
+:CUSTOM_ID: workspace
+:END:
+
+=workspace.mjs= exports =createWorkspace(options)=. The =root= must be the element
+returned by =webx-workspace=, with its stable identity. The default factory infers
+navigation/inspector toggle buttons, owner window and collapsed attributes.
+
+#+begin_src javascript
+const {createWorkspace} = await import('/_webx/assets/workspace.mjs');
+const workspace = createWorkspace({
+  root: document.getElementById('notes-workspace'),
+  storageScope: 'notes-library'
+});
+// An explicit selection can close mobile panes and focus the new heading.
+workspace.afterNavigate('selection', document.querySelector('main h1'));
+// Background refresh and history restoration do not steal focus or close panes.
+workspace.afterNavigate('refresh');
+#+end_src
+
+Options also accept =window=, =mobileQuery= and explicit =panes=. Each pane is
+={name, button, attribute, storageKey}=. The default mobile query includes both
+narrow screens and coarse-pointer touch screens. Preferences persist per pane;
+responsive defaults track media changes only until a user explicitly chooses.
+Automatic closure after selection never overwrites that preference.
+
+The controller returns =afterNavigate(cause, focusTarget?)=,
+=setCollapsed(name, boolean)= and =destroy()=. Only the exact cause =selection=
+closes mobile panes and focuses a supplied target. Focus targets should be
+programmatically focusable, for example a heading with =tabindex=-1=.
+=setCollapsed= changes the current display without writing preferences.
+
+* Command menu
+:PROPERTIES:
+:CUSTOM_ID: command-menu
+:END:
+
+=command-menu.mjs= exports =createCommandMenu(options)=. Pass the dialog returned
+by =webx-command-menu= as =root=; owner document, combobox, result list and close
+button are inferred. An optional =trigger= is an ordinary visible button.
+
+#+begin_src javascript
+const {createCommandMenu} = await import('/_webx/assets/command-menu.mjs');
+const menu = createCommandMenu({
+  root: document.getElementById('find-note'),
+  trigger: document.getElementById('open-find-note'),
+  items: () => currentRecords,
+  search: (record, query) => record.title.toLowerCase().includes(query.toLowerCase()),
+  renderItem: record => {
+    const button = document.createElement('button');
+    button.textContent = record.title;
+    return button;
+  },
+  onSelect: record => openRecord(record.id)
+});
+#+end_src
+
+Required callbacks are =items= (current record array), =search(record, query)=
+(boolean), =renderItem(record)= (an inert DOM result element), and
+=onSelect(record)=. Application search semantics, formatting and routing stay in
+these callbacks. Avoid adding duplicate selection handlers in =renderItem=.
+Results default to 40; override =limit= and =emptyMessage= as needed.
+Explicit =document=, =dialog=, =input=, =results= and =closeButton= remain supported.
+
+The controller returns =open()=, =close()=, =refresh()= and =destroy()=. It owns
+Ctrl/Cmd-K, arrows, Enter, native dialog Escape cancellation, combobox ARIA and
+focus restoration. It ignores IME composition and already-prevented keyboard events. Set
+=shortcut:false= to disable document-wide Ctrl/Cmd-K, or supply
+=shouldHandleShortcut(event)= to select a contextual shortcut owner. Multiple
+controllers on one document respect the first handler that prevents the event. Closing
+restores prior focus before invoking =onSelect=, so navigation's new focus wins.
+=refresh()= re-evaluates callbacks using the current query. Destruction removes
+listeners, clears owned results and makes retained result callbacks inert. Imported HTML is not
+accepted; applications build result nodes using text-safe DOM operations.
+
+* Metadata cache
+:PROPERTIES:
+:CUSTOM_ID: metadata-cache
+:END:
+
+=cache.mjs= exports =createMetadataCache({window,key,version,maxAge,validate,now})=.
+Only =window= and a caller-chosen namespaced =key= identify storage; the browser
+already separates localStorage by origin. Defaults are version 1, five-minute
+freshness (explicit =maxAge:0= is honored), an accepting validator and =Date.now=. A domain-specific validator
+is strongly recommended. Include application/mount identity in the key.
+
+The returned API is =read()=, =write(value)= and =clear()=. Reads return
+={value,saved,stale}= or null. Missing, malformed, wrong-version, invalid-domain,
+negative or future-dated records are rejected. The exact max-age boundary is
+fresh; older data is stale. Writes and clears return a success boolean. Storage
+access denial, quota/serialization failures and validator exceptions are caught.
+
+This module neither fetches nor refreshes data. The app renders cached metadata,
+refreshes in the background, and labels stale/offline/error/retry states.
+Do not pass note bodies, credentials or unrelated records to a metadata cache.
+
+* Presentation
+:PROPERTIES:
+:CUSTOM_ID: presentation
+:END:
+
+=presentation.mjs= exports two text-safe rendering functions.
+=renderMetadata(document, fields, options)= takes ordered =[label,value]= pairs.
+It returns a disclosure containing a semantic definition list; options are
+=summary=, =className= and =open= (default true). Scalar values preserve zero,
+false and null as visible strings. Undefined means missing and displays an em
+dash. Parse and format domain fields before calling this function.
+
+=renderBreadcrumbs(document, items, options)= returns a native navigation
+landmark. Each item accepts =label=, =identifier=, =href=, =onActivate(event)= and
+=current=. Options are =label= and =className=. Current items are plain text with
+=aria-current=page=. Modified clicks remain native; unmodified clicks invoke
+=onActivate= when provided. Identifier values are available as data attributes.
+Application styling should keep the navigation compact and horizontally
+scrollable. HTML imports and sanitization remain separate application concerns.
+
+* Scoped tabs
+:PROPERTIES:
+:CUSTOM_ID: tabs
+:END:
+
+=tabs.mjs= exports =createTabs({root,onActivate,keepPanelsVisible})=. It discovers
+only descendants of =root= carrying =data-webx-tab= or =data-webx-panel=.
+Controllers mark roots with =data-webx-tabs= and leave nested groups to their
+nearest controller, including when a nested group initializes later. The marker
+remains after destruction so an outer controller does not capture retired
+nested controls.
+The result is ={activate(id),destroy()}=. Activation sets =aria-current= on the
+matching control and normally hides unrelated panels. Applications with a
+persistent reader and CSS-controlled views can set =keepPanelsVisible:true=.
+=onActivate(id)= is called for user clicks, not programmatic activation, so a
+caller can update app state without recursively triggering itself.
+
+* Consumer boundary
+:PROPERTIES:
+:CUSTOM_ID: consumer-boundary
+:END:
+
+Denote Web loads these shared modules in its boot path. Its adapters retain
+Denote IDs, note URLs, boolean filter syntax, index validation, Org paragraph
+extraction and imported-HTML sanitization. The shared factories own listener
+lifecycle, keyboard mechanics, generic responsive preferences, cache storage
+and text-safe metadata/breadcrumb structures. Keeping these boundaries explicit
+avoids importing one application's state machine into a component library.

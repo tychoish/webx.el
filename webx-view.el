@@ -1,0 +1,200 @@
+;;; webx-view.el --- Semantic reading and workspace components -*- lexical-binding: t; -*-
+
+;; Author: sam kleinman <sam@tychoish.com>
+;; This file is not part of GNU Emacs.
+
+;;; Commentary:
+;; Public authoring functions use plain webx-* names.  Native markup and
+;; enhancement identities live here; callers supply content and records.
+;; These pure functions currently return DOM-compatible views.  Treat that
+;; representation as internal and render through `webx-dom-render'.
+;; Imported HTML, authorization, note identity and parsing belong to callers.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'webx-dom)
+
+(defun webx-view--identity (id)
+  "Validate component ID as a nonempty HTML identity and return it."
+  (unless (and (stringp id)
+               (string-match-p "\\`[[:alnum:]_-]+\\'" id))
+    (user-error "Component identity must contain letters, digits, _ or -"))
+  id)
+
+(defun webx-view--children (content)
+  "Normalize composable CONTENT into a list of non-nil children."
+  (cond ((null content) nil)
+        ((or (stringp content)
+             (and (car-safe content) (symbolp (car content))))
+         (list content))
+        (t (delq nil (copy-sequence content)))))
+
+(cl-defun webx-metadata (fields &key summary (open t))
+  "Present ordered FIELDS as labeled metadata, omitting an empty group.
+FIELDS is an alist of display names and scalar values.  Strings are text,
+not HTML.  Zero and `:json-false' retain their values; nil becomes an em dash.
+SUMMARY adds a native disclosure, initially expanded when OPEN is non-nil.
+Keep domain extraction and formatting outside this component."
+  (when fields
+    (let ((body
+           `(dl ((class . "webx-metadata"))
+                ,@(mapcan
+                   (lambda (field)
+                     (let ((value (cdr field)))
+                       `((dt nil ,(format "%s" (car field)))
+                         (dd nil ,(cond ((null value) "—")
+                                        ((eq value :json-false) "false")
+                                        ((eq value :null) "null")
+                                        (t (format "%s" value)))))))
+                   fields))))
+      (if summary
+          `(details ,(when open '((open . "open")))
+                    (summary nil ,summary) ,body)
+        body))))
+
+(cl-defun webx-breadcrumbs (items &key (label "Location"))
+  "Present ordered breadcrumb ITEMS as native links and current text.
+Each item has :label, optional :identifier, :href and :current.  Current
+items carry aria-current and are plain text.  Empty ITEMS produce nil.
+LABEL names the navigation landmark.  No client script is required."
+  (when items
+    `(nav ((class . "webx-breadcrumbs") (aria-label . ,label))
+          (ol nil
+              ,@(seq-map
+                 (lambda (item)
+                   (let* ((current (plist-get item :current))
+                          (href (and (not current) (plist-get item :href)))
+                          (identifier (plist-get item :identifier))
+                          (attributes
+                           (append (when href `((href . ,href)))
+                                   (when current
+                                     '((class . "webx-breadcrumb-current")
+                                       (aria-current . "page"))))))
+                     `(li nil
+                          (,(if href 'a 'span) ,attributes
+                           ,@(when identifier
+                               `((span ((class . "webx-identifier"))
+                                       ,identifier) " "))
+                           ,(plist-get item :label)))))
+                 items)))))
+
+(cl-defun webx-prose (paragraphs &key title)
+  "Present plain-text PARAGRAPHS in a readable article with optional TITLE.
+A single string is one paragraph.  This function never accepts raw HTML or
+DOM as prose; an application importing HTML must enforce its own trust and
+sanitization boundary.  Font-family choices remain application policy."
+  (let ((texts (if (stringp paragraphs) (list paragraphs) paragraphs)))
+    (unless (and (listp texts) (seq-every-p #'stringp texts))
+      (user-error "Prose must be a string or list of plain-text paragraphs"))
+    `(article ((class . "webx-prose"))
+              ,@(when title `((h2 nil ,title)))
+              ,@(seq-map (lambda (text) `(p nil ,text)) texts))))
+
+(cl-defun webx-workspace (&key (id "webx-workspace") navigation content
+                              inspector (navigation-label "Navigation")
+                              (inspector-label "Details"))
+  "Compose CONTENT with optional NAVIGATION and INSPECTOR panes.
+ID scopes all component identities and must be unique within the page.
+Labels name both pane landmarks and their toggle buttons.  Content accepts
+text or existing component views.  Native HTML exposes every supplied pane;
+`createWorkspace' adds responsive defaults and explicit-choice persistence.
+Include `webx-view-stylesheet' in the page's styles."
+  (webx-view--identity id)
+  (let ((panes (delq nil
+                     (list (when navigation
+                             (list :name "navigation" :label navigation-label
+                                   :content navigation))
+                           (when inspector
+                             (list :name "inspector" :label inspector-label
+                                   :content inspector))))))
+    `(div ((id . ,id) (class . "webx-workspace"))
+          ,@(when panes
+              `((div ((class . "webx-workspace-controls"))
+                     ,@(seq-map
+                        (lambda (pane)
+                          (let ((name (plist-get pane :name)))
+                            `(button ((id . ,(concat id "-toggle-" name))
+                                      (type . "button")
+                                      (aria-expanded . "true")
+                                      (aria-controls . ,(concat id "-" name)))
+                                     ,(plist-get pane :label))))
+                        panes))))
+          (div ((class . "webx-workspace-body"))
+               ,@(when navigation
+                   `((aside ((id . ,(concat id "-navigation"))
+                             (class . "webx-workspace-navigation")
+                             (aria-label . ,navigation-label))
+                            ,@(webx-view--children navigation))))
+               (section ((id . ,(concat id "-content"))
+                         (class . "webx-workspace-content")
+                         (aria-label . "Content"))
+                        ,@(webx-view--children content))
+               ,@(when inspector
+                   `((aside ((id . ,(concat id "-inspector"))
+                             (class . "webx-workspace-inspector")
+                             (aria-label . ,inspector-label))
+                            ,@(webx-view--children inspector))))))))
+
+(cl-defun webx-command-menu (&key (id "webx-command-menu")
+                                 (title "Find a command") search-label)
+  "Build an optional search dialog identified by ID and named TITLE.
+SEARCH-LABEL names its combobox, defaulting to TITLE.  The shared
+`createCommandMenu' enhancement supplies results, selection and focus.
+ID scopes query/results/close child identities.  Keep essential navigation
+available as ordinary links outside this optional dialog."
+  (webx-view--identity id)
+  `(dialog ((id . ,id) (class . "webx-command-menu") (aria-label . ,title))
+           (div ((class . "webx-command-input"))
+                (input ((id . ,(concat id "-query")) (type . "search")
+                        (aria-label . ,(or search-label title))
+                        (role . "combobox")
+                        (aria-controls . ,(concat id "-results"))
+                        (aria-expanded . "false") (aria-autocomplete . "list")
+                        (placeholder . ,title) (autocomplete . "off")))
+                (button ((id . ,(concat id "-close")) (type . "button"))
+                        "Close"))
+           (div ((id . ,(concat id "-results"))
+                 (class . "webx-command-results") (role . "listbox")
+                 (aria-label . ,title)) " ")))
+
+(defun webx-view-stylesheet ()
+  "Return optional semantic component styles using Webx theme tokens.
+No font-family or application-specific pane width is imposed.  Panes stay
+readable without JavaScript; client controllers explicitly hide them."
+  '((".webx-metadata" (display . "grid")
+     (grid-template-columns . "minmax(6rem, max-content) minmax(0, 1fr)")
+     (gap . ".4rem 1rem") (padding . "1rem")
+     (background . "var(--bg-dim)") (border . "1px solid var(--border)"))
+    (".webx-metadata dt" (font-weight . "600"))
+    (".webx-metadata dd" (margin . "0") (overflow-wrap . "anywhere"))
+    (".webx-breadcrumbs ol" (display . "flex") (flex-wrap . "wrap")
+     (gap . ".4rem") (list-style . "none") (padding . "0"))
+    (".webx-breadcrumbs li+li::before" (content . "'/'")
+     (margin-inline-end . ".4rem"))
+    (".webx-identifier" (font-family . "monospace")
+     (margin-inline-end . ".4rem"))
+    (".webx-prose" (max-width . "75ch") (line-height . "1.65")
+     (overflow-wrap . "anywhere"))
+    (".webx-workspace-controls,.webx-command-input" (display . "flex")
+     (flex-wrap . "wrap") (gap . ".75rem"))
+    (".webx-workspace-body" (display . "flex") (gap . "1rem"))
+    (".webx-workspace-content" (flex . "1 1 0") (min-width . "0"))
+    (".webx-workspace-navigation,.webx-workspace-inspector"
+     (flex . "0 1 18rem") (min-width . "0") (overflow-wrap . "anywhere"))
+    (".webx-workspace[data-navigation-collapsed=true] > .webx-workspace-body > .webx-workspace-navigation,.webx-workspace[data-inspector-collapsed=true] > .webx-workspace-body > .webx-workspace-inspector"
+     (display . "none"))
+    (".webx-command-menu" (width . "min(40rem, 90vw)")
+     (max-height . "85dvh") (overflow . "auto"))
+    (".webx-command-results" (max-height . "60dvh") (overflow-y . "auto"))
+    ("@media (max-width: 767px)"
+     (".webx-workspace-body" (flex-direction . "column"))
+     (".webx-workspace-navigation,.webx-workspace-inspector" (flex . "auto"))
+     (".webx-metadata" (grid-template-columns . "minmax(0, 1fr)")))))
+
+(provide 'webx-view)
+;; Local Variables:
+;; package-lint-main-file: "webx.el"
+;; End:
+;;; webx-view.el ends here

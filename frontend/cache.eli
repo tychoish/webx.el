@@ -1,0 +1,26 @@
+(module webx.cache
+  (defun createMetadataCache (options)
+    (let* ((win (get options :window)) (key (get options :key))
+           (version (or (get options :version) 1)) (age (if (or (= (get options :maxAge) undefined) (= (get options :maxAge) nil)) 300000 (get options :maxAge)))
+           (now (or (get options :now) (lambda () (js-call globalThis.Date :now))))
+           (validate (or (get options :validate) (lambda (_value) t))))
+      (js-object
+       :read (lambda ()
+               (try
+                 (let ((entry (js-call globalThis.JSON :parse (js-call (get win :localStorage) :getItem key))))
+                   (when (and entry (= (get entry :version) version)
+                              (js-call globalThis.Number :isFinite (get entry :saved))
+                              (>= (get entry :saved) 0) (<= (get entry :saved) (funcall now))
+                              (funcall validate (get entry :value)))
+                     (js-object :value (get entry :value) :saved (get entry :saved)
+                                :stale (> (- (funcall now) (get entry :saved)) age))))
+                 (catch _error nil)))
+       :write (lambda (value)
+                (try (if (funcall validate value)
+                       (progn (js-call (get win :localStorage) :setItem key
+                                (js-call globalThis.JSON :stringify
+                                  (js-object :version version :saved (funcall now) :value value))) t)
+                       false)
+                  (catch _error false)))
+       :clear (lambda () (try (js-call (get win :localStorage) :removeItem key) t (catch _error false))))))
+  (export createMetadataCache))

@@ -5,7 +5,12 @@
     "fuzzy.eli",
     "collapse.eli",
     "shell.eli",
-    "mobile.eli"
+    "mobile.eli",
+    "cache.eli",
+    "workspace.eli",
+    "command-menu.eli",
+    "presentation.eli",
+    "tabs.eli"
   ],
   "outDir": "assets/raw",
   "portableEntries": [],
