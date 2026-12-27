@@ -68,5 +68,56 @@
     (should (string-search "Visible" html))
     (should-not (string-search "<nil" html))))
 
+(ert-deftest webx-view-popup-menu-native-disclosure-and-options ()
+  (let* ((node (webx-popup-menu
+                :id "theme-select"
+                :label "Theme"
+                :menu-label "Choose theme"
+                :trigger-class "custom-trigger"
+                :align 'right
+                :items '((:label "Light" :value "light" :href "/?theme=light"
+                                 :current t :description "Day palette")
+                         (:label "Dark <beta>" :value "dark"))))
+         (summary (car (dom-by-tag node 'summary)))
+         (menu (car (dom-by-tag node 'ul)))
+         (items (dom-by-class node "webx-popup-menu-item"))
+         (link (car (dom-by-tag node 'a)))
+         (button (car (dom-by-tag node 'button)))
+         (html (webx-dom-render node)))
+    (should (eq 'details (dom-tag node)))
+    (should (equal (dom-attr node 'id) "theme-select"))
+    (should (string-search "webx-popup-menu--right" (dom-attr node 'class)))
+    (should (string-search "custom-trigger" (dom-attr summary 'class)))
+    (should (equal (dom-text summary) "Theme"))
+    (should (equal (dom-attr menu 'role) "menu"))
+    (should (equal (dom-attr menu 'aria-label) "Choose theme"))
+    (should (= 2 (length items)))
+    (should (equal (dom-attr link 'href) "/?theme=light"))
+    (should (equal (dom-attr link 'data-value) "light"))
+    (should (equal (dom-attr link 'aria-current) "true"))
+    (should (equal (dom-attr link 'role) "menuitem"))
+    (should (equal (dom-attr button 'type) "button"))
+    (should (equal (dom-attr button 'data-value) "dark"))
+    (should-not (dom-attr button 'aria-current))
+    (should (string-search "Day palette" html))
+    (should (string-search "Dark &lt;beta&gt;" html))
+    (should-not (dom-by-tag node 'script)))
+  (should-not (webx-popup-menu :id "empty" :label "Empty" :items nil))
+  (should-error (webx-popup-menu :id "bad id" :label "Bad" :items '((:label "x")))
+                :type 'user-error)
+  (should-error (webx-popup-menu :id "bad-align" :label "Bad" :align 'center
+                                 :items '((:label "x")))
+                :type 'user-error))
+
+(ert-deftest webx-view-stylesheet-includes-popup-menu-tokens ()
+  (let* ((sheet (webx-view-stylesheet))
+         (flat (format "%S" sheet)))
+    (should (string-search ".webx-popup-menu" flat))
+    (should (string-search "var(--bg-dim)" flat))
+    (should (string-search "var(--bg-main)" flat))
+    (should (string-search "var(--fg-main)" flat))
+    (should (string-search "var(--border)" flat))
+    (should (string-search "var(--accent)" flat))))
+
 (provide 'test-webx-view)
 ;;; test-webx-view.el ends here

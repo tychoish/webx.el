@@ -1,0 +1,73 @@
+(module webx.popupMenu
+  (defun createPopupMenu (options)
+    (let* ((root (get options :root))
+           (doc (or (get options :document) (get root :ownerDocument)))
+           (summary (js-call root :querySelector "summary"))
+           (onSelect (get options :onSelect))
+           (listeners (js-array))
+           (listen nil)
+           (getItems nil)
+           (close nil)
+           (focusIndex nil))
+      (setq listen
+        (lambda (node event handler)
+          (js-call node :addEventListener event handler)
+          (js-call listeners :push (lambda () (js-call node :removeEventListener event handler)))))
+      (setq getItems
+        (lambda ()
+          (js-call globalThis.Array :from (js-call root :querySelectorAll "[role=menuitem]"))))
+      (setq close
+        (lambda (returnFocus)
+          (put root :open false)
+          (js-call root :removeAttribute "open")
+          (when (and returnFocus summary)
+            (js-call summary :focus))))
+      (setq focusIndex
+        (lambda (items index)
+          (let ((item (aref items index)))
+            (when item (js-call item :focus)))))
+      (funcall listen root "keydown"
+        (lambda (event)
+          (let ((key (get event :key)))
+            (if (and (= key "Escape") (get root :open))
+              (progn
+                (js-call event :preventDefault)
+                (funcall close t))
+              (when (js-call (js-array "ArrowDown" "ArrowUp" "Home" "End") :includes key)
+                (let* ((items (funcall getItems))
+                       (count (js-length items)))
+                  (when (> count 0)
+                    (let ((active (get doc :activeElement)))
+                      (if (and (not (get root :open)) (= active summary))
+                        (progn
+                          (js-call event :preventDefault)
+                          (put root :open t)
+                          (js-call root :setAttribute "open" "")
+                          (funcall focusIndex items (if (or (= key "ArrowUp") (= key "End")) (- count 1) 0)))
+                        (when (get root :open)
+                          (js-call event :preventDefault)
+                          (let ((index (js-call items :indexOf active))
+                                (next 0))
+                            (cond
+                              ((= key "Home") (setq next 0))
+                              ((= key "End") (setq next (- count 1)))
+                              ((= key "ArrowDown") (setq next (if (< index 0) 0 (% (+ index 1) count))))
+                              ((= key "ArrowUp") (setq next (if (< index 0) (- count 1) (% (+ (- index 1) count) count)))))
+                            (funcall focusIndex items next))))))))))))
+      (funcall listen doc "click"
+        (lambda (event)
+          (when (and (get root :open) (get event :target) (not (js-call root :contains (get event :target))))
+            (funcall close false))))
+      (funcall listen root "click"
+        (lambda (event)
+          (let* ((target (get event :target))
+                 (item (and target (js-call target :closest "[role=menuitem]"))))
+            (when (and item (js-call root :contains item))
+              (funcall close false)
+              (when onSelect
+                (funcall onSelect (js-call item :getAttribute "data-value") item))))))
+      (js-object
+        :close close
+        :destroy (lambda ()
+                   (js-call listeners :forEach (lambda (remove) (funcall remove)))))))
+  (export createPopupMenu))

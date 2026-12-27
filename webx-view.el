@@ -159,6 +159,61 @@ available as ordinary links outside this optional dialog."
                  (class . "webx-command-results") (role . "listbox")
                  (aria-label . ,title)) " ")))
 
+(cl-defun webx-popup-menu (&key (id "webx-popup-menu") label items
+                                trigger-class menu-label (align 'left))
+  "Build a native disclosure popup menu selector identified by ID.
+LABEL names the trigger button.  ITEMS is a list of plists, each with
+:label and optional :value, :href, :current and :description.
+TRIGGER-CLASS appends extra classes to the trigger summary element.
+MENU-LABEL sets the menu aria-label, defaulting to LABEL.
+ALIGN is either `left' (default) or `right'.
+Returns nil when ITEMS is empty.  Works without JavaScript or CSS;
+`createPopupMenu' enhances keyboard navigation, Escape and click-outside."
+  (webx-view--identity id)
+  (unless (memq align '(left right))
+    (user-error "Popup menu align must be left or right"))
+  (when items
+    (let* ((menu-class (if (eq align 'right)
+                           "webx-popup-menu webx-popup-menu--right"
+                         "webx-popup-menu"))
+           (summary-class (if trigger-class
+                              (concat "webx-popup-menu-trigger " trigger-class)
+                            "webx-popup-menu-trigger")))
+      `(details ((id . ,id) (class . ,menu-class))
+                (summary ((class . ,summary-class)) ,label)
+                (ul ((id . ,(concat id "-menu"))
+                     (class . "webx-popup-menu-list")
+                     (role . "menu")
+                     (aria-label . ,(or menu-label label)))
+                    ,@(seq-map
+                       (lambda (item)
+                         (let* ((item-label (plist-get item :label))
+                                (value (plist-get item :value))
+                                (href (plist-get item :href))
+                                (current (plist-get item :current))
+                                (description (plist-get item :description))
+                                (item-class (if current
+                                                "webx-popup-menu-item webx-popup-menu-item-current"
+                                              "webx-popup-menu-item"))
+                                (attrs (append
+                                        `((class . ,item-class)
+                                          (role . "menuitem"))
+                                        (if href
+                                            `((href . ,href))
+                                          '((type . "button")))
+                                        (when value
+                                          `((data-value . ,(format "%s" value))))
+                                        (when current
+                                          '((aria-current . "true"))))))
+                           `(li ((role . "none") (class . "webx-popup-menu-entry"))
+                                (,(if href 'a 'button) ,attrs
+                                 (span ((class . "webx-popup-menu-label"))
+                                       ,item-label)
+                                 ,@(when description
+                                     `((span ((class . "webx-popup-menu-desc"))
+                                             ,description)))))))
+                       items))))))
+
 (defun webx-view-stylesheet ()
   "Return optional semantic component styles using Webx theme tokens.
 No font-family or application-specific pane width is imposed.  Panes stay
@@ -188,10 +243,55 @@ readable without JavaScript; client controllers explicitly hide them."
     (".webx-command-menu" (width . "min(40rem, 90vw)")
      (max-height . "85dvh") (overflow . "auto"))
     (".webx-command-results" (max-height . "60dvh") (overflow-y . "auto"))
+    (".webx-popup-menu" (position . "relative") (display . "inline-block"))
+    (".webx-popup-menu-trigger"
+     (display . "inline-flex") (align-items . "center") (gap . ".4rem")
+     (min-height . "var(--tap-min, 44px)") (padding . ".5rem .75rem")
+     (background . "var(--bg-dim)") (color . "var(--fg-main)")
+     (border . "1px solid var(--border)")
+     (border-radius . "var(--radius, 8px)")
+     (cursor . "pointer") (font-weight . "600") (list-style . "none"))
+    (".webx-popup-menu-trigger::-webkit-details-marker" (display . "none"))
+    (".webx-popup-menu-trigger::after" (content . "'▾'") (font-size . ".85em"))
+    (".webx-popup-menu[open] > .webx-popup-menu-trigger"
+     (border-color . "var(--accent)"))
+    (".webx-popup-menu-trigger:focus-visible"
+     (outline . "2px solid var(--accent)") (outline-offset . "2px"))
+    (".webx-popup-menu-list"
+     (position . "absolute") (top . "calc(100% + .25rem)") (left . "0")
+     (z-index . "30") (min-width . "12rem")
+     (max-width . "min(20rem, calc(100vw - 1rem))")
+     (margin . "0") (padding . ".25rem") (list-style . "none")
+     (background . "var(--bg-main)") (color . "var(--fg-main)")
+     (border . "1px solid var(--border)")
+     (border-radius . "var(--radius, 8px)")
+     (box-shadow . "0 4px 12px rgba(0, 0, 0, .15)"))
+    (".webx-popup-menu--right > .webx-popup-menu-list"
+     (left . "auto") (right . "0"))
+    (".webx-popup-menu-item"
+     (display . "flex") (flex-direction . "column") (justify-content . "center")
+     (width . "100%") (min-height . "var(--tap-min, 44px)")
+     (padding . ".5rem .75rem") (border . "0")
+     (border-radius . "calc(var(--radius, 8px) - 2px)")
+     (background . "transparent") (color . "var(--fg-main)")
+     (text-align . "left") (text-decoration . "none")
+     (font . "inherit") (cursor . "pointer") (overflow-wrap . "anywhere"))
+    (".webx-popup-menu-item:hover,.webx-popup-menu-item:focus-visible"
+     (background . "var(--bg-dim)")
+     (outline . "2px solid var(--accent)") (outline-offset . "-2px"))
+    (".webx-popup-menu-item[aria-current=\"true\"]"
+     (background . "var(--bg-dim)") (font-weight . "600")
+     (border-inline-start . "3px solid var(--accent)"))
+    (".webx-popup-menu-desc"
+     (font-size . ".85rem") (color . "var(--fg-dim)") (font-weight . "400"))
     ("@media (max-width: 767px)"
      (".webx-workspace-body" (flex-direction . "column"))
      (".webx-workspace-navigation,.webx-workspace-inspector" (flex . "auto"))
-     (".webx-metadata" (grid-template-columns . "minmax(0, 1fr)")))))
+     (".webx-metadata" (grid-template-columns . "minmax(0, 1fr)"))
+     (".webx-popup-menu" (display . "block") (max-width . "100%"))
+     (".webx-popup-menu-list"
+      (position . "static") (width . "100%") (max-width . "100%")
+      (margin-top . ".25rem") (box-shadow . "none")))))
 
 (provide 'webx-view)
 ;; Local Variables:

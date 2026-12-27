@@ -10,7 +10,8 @@
     "workspace.eli",
     "command-menu.eli",
     "presentation.eli",
-    "tabs.eli"
+    "tabs.eli",
+    "popup-menu.eli"
   ],
   "outDir": "assets/raw",
   "portableEntries": [],
