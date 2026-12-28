@@ -153,8 +153,11 @@ available as ordinary links outside this optional dialog."
                         (aria-controls . ,(concat id "-results"))
                         (aria-expanded . "false") (aria-autocomplete . "list")
                         (placeholder . ,title) (autocomplete . "off")))
-                (button ((id . ,(concat id "-close")) (type . "button"))
-                        "Close"))
+                (button ((id . ,(concat id "-close")) (type . "button")
+                         (class . "webx-command-close")
+                         (aria-label . "Close")
+                         (title . "Close (Esc / Ctrl-g)"))
+                        "×"))
            (div ((id . ,(concat id "-results"))
                  (class . "webx-command-results") (role . "listbox")
                  (aria-label . ,title)) " ")))
@@ -214,11 +217,67 @@ Returns nil when ITEMS is empty.  Works without JavaScript or CSS;
                                              ,description)))))))
                        items))))))
 
+(cl-defun webx-brand-header (&key (logo "w.") (wordmark "webx")
+                                  (href "/") title controls)
+  "Render a unified brand header bar with LOGO, WORDMARK, and CONTROLS.
+HREF sets the brand link target; TITLE sets its tooltip."
+  (let ((link-attrs (delq nil (list '(class . "webx-brand")
+                                    (cons 'href href)
+                                    (when title (cons 'title title))))))
+    `(header ((class . "webx-header"))
+             (a ,link-attrs
+                (span ((class . "webx-logo-mark") (aria-hidden . "true")) ,logo)
+                (span ((class . "webx-wordmark")) ,wordmark))
+             ,@(when controls
+                 `((div ((class . "webx-header-controls"))
+                        ,@(webx-view--children controls)))))))
+
+(defun webx-controls-display-stylesheet ()
+  "Return shared CSS rules for icons/labels/both header control display modes."
+  '(("[data-controls-display=icons] .webx-btn-label"
+     (position . "absolute") (width . "1px") (height . "1px")
+     (padding . "0") (margin . "-1px") (overflow . "hidden")
+     (clip . "rect(0,0,0,0)") (white-space . "nowrap") (border . "0"))
+    ("[data-controls-display=labels] .webx-icon"
+     (display . "none"))))
+
+(defun webx-syntax-stylesheet (&optional scope-prefix)
+  "Return light/dark syntax-token CSS rules for `.tok-*' classes.
+Optional SCOPE-PREFIX restricts selectors (e.g. \".denote-prose\")."
+  (let* ((pfx (if (and scope-prefix (not (string-empty-p scope-prefix)))
+                  (concat scope-prefix " ")
+                ""))
+         (dark (lambda (sel) (concat "[data-theme=dark] " pfx sel)))
+         (sel (lambda (name) (concat pfx name))))
+    `((,(funcall sel ".tok-kw") (color . "#7c3aed"))
+      (,(funcall sel ".tok-str") (color . "#1e6f43"))
+      (,(funcall sel ".tok-cmt") (color . "#64748b") (font-style . "italic"))
+      (,(funcall sel ".tok-fn") (color . "#2648b8"))
+      (,(funcall sel ".tok-var") (color . "#8a4b08"))
+      (,(funcall sel ".tok-type") (color . "#0f6f7f"))
+      (,(funcall sel ".tok-const") (color . "#9a2c4f"))
+      (,(funcall sel ".tok-num") (color . "#9a2c4f"))
+      (,(funcall sel ".tok-builtin") (color . "#5b3fa0"))
+      (,(funcall sel ".tok-preproc") (color . "#8f3b26"))
+      (,(funcall dark ".tok-kw") (color . "#c4a5ff"))
+      (,(funcall dark ".tok-str") (color . "#7fd39e"))
+      (,(funcall dark ".tok-cmt") (color . "#94a3b8"))
+      (,(funcall dark ".tok-fn") (color . "#8fb4ff"))
+      (,(funcall dark ".tok-var") (color . "#f0b875"))
+      (,(funcall dark ".tok-type") (color . "#7ad7e6"))
+      (,(funcall dark ".tok-const") (color . "#f497b6"))
+      (,(funcall dark ".tok-num") (color . "#f497b6"))
+      (,(funcall dark ".tok-builtin") (color . "#b9a8ff"))
+      (,(funcall dark ".tok-preproc") (color . "#f2a089")))))
+
 (defun webx-view-stylesheet ()
   "Return optional semantic component styles using Webx theme tokens.
 No font-family or application-specific pane width is imposed.  Panes stay
 readable without JavaScript; client controllers explicitly hide them."
-  '((".webx-metadata" (display . "grid")
+  (append
+   (webx-controls-display-stylesheet)
+   (webx-syntax-stylesheet)
+   '((".webx-metadata" (display . "grid")
      (grid-template-columns . "minmax(6rem, max-content) minmax(0, 1fr)")
      (gap . ".4rem 1rem") (padding . "1rem")
      (background . "var(--bg-dim)") (border . "1px solid var(--border)"))
@@ -232,8 +291,21 @@ readable without JavaScript; client controllers explicitly hide them."
      (margin-inline-end . ".4rem"))
     (".webx-prose" (max-width . "75ch") (line-height . "1.65")
      (overflow-wrap . "anywhere"))
-    (".webx-workspace-controls,.webx-command-input" (display . "flex")
+    (".webx-workspace-controls" (display . "flex")
      (flex-wrap . "wrap") (gap . ".75rem"))
+    (".webx-command-input" (display . "flex") (align-items . "center")
+     (flex-wrap . "nowrap") (gap . ".5rem"))
+    (".webx-command-input input" (flex . "1 1 auto") (min-width . "0"))
+    (".webx-command-close" (flex . "0 0 auto") (display . "grid")
+     (place-items . "center") (min-width . "var(--tap-min, 44px)")
+     (min-height . "var(--tap-min, 44px)") (padding . "0")
+     (border . "1px solid var(--border)")
+     (border-radius . "var(--radius, 8px)")
+     (background . "transparent") (color . "var(--fg-dim)")
+     (font-size . "1.25rem") (line-height . "1") (cursor . "pointer"))
+    (".webx-command-close:hover,.webx-command-close:focus-visible"
+     (background . "var(--bg-dim)") (color . "var(--fg-main)")
+     (border-color . "var(--accent)"))
     (".webx-workspace-body" (display . "flex") (gap . "1rem"))
     (".webx-workspace-content" (flex . "1 1 0") (min-width . "0"))
     (".webx-workspace-navigation,.webx-workspace-inspector"
@@ -291,7 +363,7 @@ readable without JavaScript; client controllers explicitly hide them."
      (".webx-popup-menu" (display . "block") (max-width . "100%"))
      (".webx-popup-menu-list"
       (position . "static") (width . "100%") (max-width . "100%")
-      (margin-top . ".25rem") (box-shadow . "none")))))
+      (margin-top . ".25rem") (box-shadow . "none"))))))
 
 (provide 'webx-view)
 ;; Local Variables:

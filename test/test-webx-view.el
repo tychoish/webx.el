@@ -50,7 +50,11 @@
     (should (equal (dom-attr input 'aria-controls) (dom-attr results 'id)))
     (should (equal (dom-attr node 'aria-label) "Find a record"))
     (should (equal (dom-attr input 'aria-expanded) "false"))
-    (should (equal (dom-attr results 'role) "listbox")))
+    (should (equal (dom-attr results 'role) "listbox"))
+    (let ((close (car (dom-by-tag node 'button))))
+      (should (equal (dom-text close) "×"))
+      (should (equal (dom-attr close 'aria-label) "Close"))
+      (should (string-search "Ctrl-g" (dom-attr close 'title)))))
   (should-error (webx-command-menu :id "bad id") :type 'user-error))
 
 (ert-deftest webx-view-prose-uses-text-and-optional-heading ()
@@ -117,7 +121,25 @@
     (should (string-search "var(--bg-main)" flat))
     (should (string-search "var(--fg-main)" flat))
     (should (string-search "var(--border)" flat))
-    (should (string-search "var(--accent)" flat))))
+    (should (string-search "var(--accent)" flat))
+    (should (string-search ".tok-kw" flat))
+    (should (string-search "data-controls-display=icons" flat))))
+
+(ert-deftest webx-view-brand-header-and-syntax-tokens ()
+  (let* ((hdr (webx-brand-header :logo "d." :wordmark "Denote"
+                                 :href "/denote/browse"
+                                 :controls '((button ((type . "button")) "Filter"))))
+         (html (webx-dom-render hdr))
+         (syntax-css (webx-css-render (webx-syntax-stylesheet ".denote-prose")))
+         (controls-css (webx-css-render (webx-controls-display-stylesheet))))
+    (should (string-search "class=\"webx-logo-mark\"" html))
+    (should (string-search "d." html))
+    (should (string-search "Denote" html))
+    (should (string-search "Filter" html))
+    (should (string-search ".denote-prose .tok-fn" syntax-css))
+    (should (string-search "[data-theme=dark] .denote-prose .tok-kw" syntax-css))
+    (should (string-search "[data-controls-display=icons] .webx-btn-label" controls-css))
+    (should-not (string-search ".denote-btn-label" controls-css))))
 
 (provide 'test-webx-view)
 ;;; test-webx-view.el ends here
