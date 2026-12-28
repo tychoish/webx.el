@@ -10,9 +10,13 @@
 
 (ert-deftest webx-build-tool-paths-point-inside-webx ()
   (let ((build-bin (webx-build--tool-path "eliscript-build"))
+        (host-build (webx-build--host-script "project-cli.mjs"))
+        (host-check (webx-build--host-script "check-cli.mjs"))
         (bundle (webx-build--bundle-script)))
     (should (string-prefix-p (expand-file-name webx-build--directory) build-bin))
     (should (string-suffix-p "node_modules/.bin/eliscript-build" build-bin))
+    (should (string-suffix-p "node_modules/eliscript/bootstrap/host/project-cli.mjs" host-build))
+    (should (string-suffix-p "node_modules/eliscript/bootstrap/host/check-cli.mjs" host-check))
     (should (file-readable-p bundle))))
 
 (ert-deftest webx-build-missing-config-signals-user-error ()

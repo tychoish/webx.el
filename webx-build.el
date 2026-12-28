@@ -36,6 +36,13 @@
   "Return the path to shared CLI tool NAME under webx's `node_modules/.bin'."
   (expand-file-name (concat "node_modules/.bin/" name) webx-build--directory))
 
+(defun webx-build--host-script (name)
+  "Return the Eliscript host script NAME under `webx-build--directory'.
+Invoking host scripts directly via Bun avoids the `#!/usr/bin/env node'
+shebang on `.bin' wrappers in containers without Node.js."
+  (expand-file-name (concat "node_modules/eliscript/bootstrap/host/" name)
+                    webx-build--directory))
+
 (defun webx-build--bundle-script ()
   "Return the path to webx's shared `scripts/bundle-dist.mjs'."
   (expand-file-name "scripts/bundle-dist.mjs" webx-build--directory))
@@ -97,7 +104,8 @@ When absent and `frontend/*.eli' exists, synthesize a temporary config."
   (let* ((root (expand-file-name (or directory default-directory)))
          (config (webx-build--ensure-config root)))
     (webx-build-bootstrap)
-    (let ((output (webx-build--run root (webx-build--tool-path "eliscript-check")
+    (let ((output (webx-build--run root (webx-build--bun)
+                                   (webx-build--host-script "check-cli.mjs")
                                    "--config" config)))
       (when (called-interactively-p 'interactive)
         (message "%s" (string-trim output)))
@@ -112,7 +120,8 @@ When absent and `frontend/*.eli' exists, synthesize a temporary config."
          (raw-dir (expand-file-name "assets/raw" root))
          (dist-dir (expand-file-name "assets/dist" root)))
     (webx-build-bootstrap)
-    (webx-build--run root (webx-build--tool-path "eliscript-build")
+    (webx-build--run root (webx-build--bun)
+                     (webx-build--host-script "project-cli.mjs")
                      "--config" config)
     (let ((output (webx-build--run root (webx-build--bun)
                                    (webx-build--bundle-script)
