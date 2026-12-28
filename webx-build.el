@@ -11,6 +11,7 @@
 
 ;;; Code:
 
+(require 'json)
 (require 'subr-x)
 
 (defconst webx-build--directory
@@ -53,11 +54,27 @@
       (kill-buffer buffer))))
 
 (defun webx-build--ensure-config (directory)
-  "Return the expanded `eliscript.json' path in DIRECTORY."
+  "Return the expanded `eliscript.json' path in DIRECTORY.
+When absent and `frontend/*.eli' exists, synthesize a temporary config."
   (let ((config (expand-file-name "eliscript.json" directory)))
-    (unless (file-readable-p config)
-      (user-error "Missing Eliscript config: %s" config))
-    config))
+    (if (file-readable-p config)
+        config
+      (let* ((frontend-dir (expand-file-name "frontend" directory))
+             (entries (and (file-directory-p frontend-dir)
+                           (directory-files frontend-dir nil "\\.eli\\'"))))
+        (unless entries
+          (user-error "Missing Eliscript config and frontend/*.eli in: %s" directory))
+        (let ((tmp (expand-file-name "eliscript-auto.json"
+                                     (expand-file-name "assets/raw" directory))))
+          (make-directory (file-name-directory tmp) t)
+          (with-temp-file tmp
+            (insert (json-encode
+                     `((sourceRoot . "frontend")
+                       (entries . ,(vconcat entries))
+                       (outDir . "assets/raw")
+                       (portableEntries . [])
+                       (cache . :json-false)))))
+          tmp)))))
 
 ;;;###autoload
 (defun webx-build-bootstrap ()
