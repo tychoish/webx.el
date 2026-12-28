@@ -147,7 +147,23 @@
     (webx-dispatch routes req2)
     (should (equal "/ping" (plist-get (webx-request-state req2) :route)))
     (should-not (plist-member (webx-request-state req2) :route-name))
-    (should-not (webx-request-duration-ms req2))))
+    (should-not (plist-member (webx-request-state req2) :route-prefix))
+    (should-not (webx-request-duration-ms req2))
+    ;; Re-dispatching with an empty prefix clears any stale :route-prefix.
+    (let ((reused (webx-request-create :method 'GET :path "/ping" :prefix ""
+                                        :state (list :request-id "id-2"
+                                                     :route-prefix "/stale"))))
+      (webx-dispatch routes reused)
+      (should-not (plist-get (webx-request-state reused) :route-prefix)))
+    ;; Trimming helper for Tailscale-User-Login.
+    (should (equal "ada@example.com"
+                   (webx-request-user-login
+                    (webx-request-create
+                     :headers '((:TAILSCALE-USER-LOGIN . "  ada@example.com  "))))))
+    (should-not (webx-request-user-login
+                 (webx-request-create
+                  :headers '((:TAILSCALE-USER-LOGIN . "   ")))))
+    (should-not (webx-request-user-login (webx-request-create)))))
 
 (webx-defroutes test-webx--sample-routes "Sample route table.")
 

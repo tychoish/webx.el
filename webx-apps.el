@@ -221,6 +221,10 @@ Requires an exact prefix match or a `/' segment boundary so
 
 (defun webx-apps--dispatch-app (app rel-path request)
   "Dispatch REQUEST with stripped REL-PATH to matched APP."
+  ;; Invariant: `webx-request-copy' is shallow, so `sub-req' shares
+  ;; REQUEST's non-nil state plist; mutations in `webx-dispatch' or
+  ;; handlers propagate `:route', `:route-name', `:route-prefix', and
+  ;; `:suppress-log' back to `webx-server--finish-telemetry'.
   (let ((sub-req (webx-request-copy request)))
     (setf (webx-request-prefix sub-req) (webx-app-prefix app))
     (setf (webx-request-path sub-req) rel-path)

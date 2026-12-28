@@ -120,10 +120,7 @@ MODE defaults to `webx-tailnet-mode'."
 
 (defun webx-tailnet-user-login (request)
   "Return the `Tailscale-User-Login' header of REQUEST, or nil."
-  (when-let* ((val (webx-request-header request "Tailscale-User-Login"))
-              (trimmed (string-trim val))
-              ((not (string-empty-p trimmed))))
-    trimmed))
+  (webx-request-user-login request))
 
 (defun webx-tailnet-user-info (request)
   "Return a plist describing Tailscale identity headers on REQUEST.

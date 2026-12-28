@@ -101,18 +101,15 @@ RESPONSE is the normalized `webx-response'.  ERR-MSG records any error."
          (route-name (plist-get state :route-name))
          (suppress-log (plist-get state :suppress-log))
          (user (or (plist-get (plist-get state :tailnet-user) :login)
-                   (when-let* ((hdr (webx-request-header request "Tailscale-User-Login"))
-                               (trimmed (string-trim hdr))
-                               ((not (string-empty-p trimmed))))
-                     trimmed)))
+                   (webx-request-user-login request)))
          (duration-ms (or (webx-request-duration-ms request) 0.0))
          (method (webx-request-method request))
          (path (webx-request-path request))
          (prefix (webx-request-prefix request))
-         (display-prefix (if (and (stringp prefix) (not (string-empty-p prefix)))
-                             prefix
-                           (plist-get state :route-prefix)))
-         (target (webx-server--format-target display-prefix route path))
+         (effective-prefix (if (and (stringp prefix) (not (string-empty-p prefix)))
+                               prefix
+                             (plist-get state :route-prefix)))
+         (target (webx-server--format-target effective-prefix route path))
          (status (if (webx-response-p response)
                      (webx-response-status response)
                    500))
@@ -124,7 +121,7 @@ RESPONSE is the normalized `webx-response'.  ERR-MSG records any error."
                  (list :request-id req-id
                        :method method
                        :path path
-                       :prefix prefix
+                       :prefix (or effective-prefix prefix)
                        :route route
                        :status status
                        :outcome outcome
@@ -158,9 +155,11 @@ RESPONSE is the normalized `webx-response'.  ERR-MSG records any error."
                              :status status
                              :outcome outcome
                              :duration_ms duration-ms)
+                       (when effective-prefix (list :prefix effective-prefix))
                        (when route-name (list :route-name route-name))
                        (when user (list :user user))
-                       (when (eq lvl 'error) (list :error err-msg)))))
+                       (when (and (eq lvl 'error) err-msg)
+                         (list :error err-msg)))))
             (logx--emit-event lvl 'webx msg
                               (list :fn 'webx-server--finish-telemetry)
                               data)))))

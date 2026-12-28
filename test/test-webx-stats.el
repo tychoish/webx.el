@@ -180,6 +180,7 @@
                                                            :route-prefix "/denote"))))
         (webx-server--finish-telemetry mounted-req (webx-text "ok"))
         (should (= 6 (length logx-events)))
+        (should (equal "/denote" (plist-get (plist-get (car logx-events) :data) :prefix)))
         (should (string-match-p
                  "HTTP request completed: GET /denote/n/:id -> 200 ok (dur:[0-9]+\\.[0-9]\\{2\\}ms)"
                  (plist-get (car logx-events) :msg))))
@@ -209,6 +210,81 @@
                        (plist-get (plist-get (car logx-events) :data) :user)))
         (should (string-match-p "user:bob@example\\.com)"
                                 (plist-get (car logx-events) :msg)))))))
+
+(ert-deftest test-webx-server-dispatch-request-propagates-uuid-v4 ()
+  "Dispatch generates a UUID v4 :request-id and forwards it to handler and telemetry."
+  (let* ((uuid-re "\\`[0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-4[0-9a-f]\\{3\\}-[89ab][0-9a-f]\\{3\\}-[0-9a-f]\\{12\\}\\'")
+         (seen-id nil)
+         (logx-events nil)
+         (hook-events nil)
+         (server (webx-server--create
+                  :routes (list (webx-route 'GET "/id-check"
+                                            (lambda (req)
+                                              (setq seen-id
+                                                    (plist-get (webx-request-state req)
+                                                               :request-id))
+                                              (webx-text seen-id))))))
+         (ws-req (make-instance 'ws-request
+                                :process nil
+                                :headers '((:GET . "/id-check")))))
+    (cl-letf (((symbol-function 'webx-server-send-response) (lambda (_p _r) nil))
+              ((symbol-function 'logx--level-enabled-p) (lambda (_lvl _cat) t))
+              ((symbol-function 'logx--emit-event)
+               (lambda (level cat msg _src data)
+                 (push (list :level level :cat cat :msg msg :data data)
+                       logx-events))))
+      (let ((webx-server-log-enabled t)
+            (webx-server-log-completed t)
+            (webx-server-request-hook (list (lambda (ev) (push ev hook-events)))))
+        (webx-server--dispatch-request server ws-req)
+        (should (stringp seen-id))
+        (should (string-match-p uuid-re seen-id))
+        (should (= 1 (length hook-events)))
+        (should (= 1 (length logx-events)))
+        (should (equal seen-id (plist-get (car hook-events) :request-id)))
+        (should (equal seen-id (plist-get (plist-get (car logx-events) :data)
+                                          :request-id)))))))
+
+(ert-deftest test-webx-server-telemetry-omits-nil-error-and-respects-logx-level ()
+  "Omit :error on 500 without err-msg and skip logx emission when level disabled."
+  (let ((logx-events nil)
+        (hook-events nil)
+        (req (webx-request-create :method 'GET :path "/fail" :prefix "/svc"
+                                  :state (list :request-id "req-500"
+                                               :request-start (float-time)
+                                               :route "/fail"))))
+    (cl-letf (((symbol-function 'logx--emit-event)
+               (lambda (level cat msg _src data)
+                 (push (list :level level :cat cat :msg msg :data data)
+                       logx-events)))
+              ((symbol-function 'logx--level-enabled-p)
+               (lambda (_lvl _cat) t)))
+      (let ((webx-server-log-enabled t)
+            (webx-server-log-completed t)
+            (webx-server-request-hook (list (lambda (ev) (push ev hook-events)))))
+        (webx-server--finish-telemetry req (webx-error 500 "Internal server error"))
+        (should (= 1 (length hook-events)))
+        (should (= 1 (length logx-events)))
+        (let ((log (car logx-events))
+              (ev (car hook-events)))
+          (should (eq 'error (plist-get log :level)))
+          (should (= 500 (plist-get ev :status)))
+          (should (equal "error" (plist-get ev :outcome)))
+          (should (equal "/svc" (plist-get ev :prefix)))
+          (should (equal "/svc" (plist-get (plist-get log :data) :prefix)))
+          (should-not (plist-member (plist-get log :data) :error)))))
+    ;; When logx--level-enabled-p returns nil, skip logx--emit-event while running hooks.
+    (cl-letf (((symbol-function 'logx--emit-event)
+               (lambda (&rest _)
+                 (ert-fail "logx--emit-event should not be called when level is disabled")))
+              ((symbol-function 'logx--level-enabled-p)
+               (lambda (_lvl _cat) nil)))
+      (let ((webx-server-log-enabled t)
+            (webx-server-log-completed t)
+            (webx-server-request-hook (list (lambda (ev) (push ev hook-events)))))
+        (webx-server--finish-telemetry req (webx-text "ok"))
+        (should (= 2 (length hook-events)))
+        (should (= 200 (plist-get (car hook-events) :status)))))))
 
 (provide 'test-webx-stats)
 ;;; test-webx-stats.el ends here

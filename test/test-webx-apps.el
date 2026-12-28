@@ -109,6 +109,51 @@
       (should started)
       (should (string-suffix-p "/alpha/" opened)))))
 
+(ert-deftest test-webx-apps-dispatch-telemetry-target ()
+  "Mounted app dispatch propagates route context into finish telemetry."
+  (let ((webx-apps-registry (make-hash-table :test #'eq))
+        (logx-events nil)
+        (hook-events nil))
+    (webx-apps-register
+     'denote
+     :title "Denote"
+     :prefix "/denote"
+     :routes (list (webx-route 'GET "/n/:id"
+                               (lambda (_req) (webx-text "note-ok"))
+                               'denote-note-route)))
+    (let ((req (webx-request-create
+                :method 'GET
+                :path "/denote/n/20261228"
+                :prefix ""
+                :state (list :request-id "req-mounted-1"
+                             :request-start (float-time)))))
+      (cl-letf (((symbol-function 'logx--emit-event)
+                 (lambda (level cat msg _src data)
+                   (push (list :level level :cat cat :msg msg :data data)
+                         logx-events)))
+                ((symbol-function 'logx--level-enabled-p)
+                 (lambda (_lvl _cat) t)))
+        (let ((webx-server-log-enabled t)
+              (webx-server-log-completed t)
+              (webx-server-request-hook (list (lambda (ev) (push ev hook-events))))
+              (resp (webx-apps--dispatch req)))
+          (should (= 200 (webx-response-status resp)))
+          (webx-server--finish-telemetry req resp)
+          (should (= 1 (length logx-events)))
+          (should (= 1 (length hook-events)))
+          (let ((log (car logx-events))
+                (ev (car hook-events)))
+            (should (eq 'info (plist-get log :level)))
+            (should (string-match-p
+                     "HTTP request completed: GET /denote/n/:id -> 200 ok "
+                     (plist-get log :msg)))
+            (should (equal "req-mounted-1" (plist-get ev :request-id)))
+            (should (equal "/denote" (plist-get ev :prefix)))
+            (should (equal "/denote" (plist-get (plist-get log :data) :prefix)))
+            (should (equal "/n/:id" (plist-get (plist-get log :data) :route)))
+            (should (eq 'denote-note-route
+                        (plist-get (plist-get log :data) :route-name)))))))))
+
 (ert-deftest test-webx-apps-end-to-end-server ()
   "Serve two mounted apps, launcher, runtime asset, and WS echo."
   (let ((webx-apps-registry (make-hash-table :test #'eq))

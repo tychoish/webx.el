@@ -120,6 +120,13 @@ preserve empty arrays and are accepted by `webx-json'."
   "Return non-nil when REQUEST uses a state-changing HTTP method."
   (memq (webx-request-method request) '(POST PUT PATCH DELETE)))
 
+(defun webx-request-user-login (request)
+  "Return the trimmed `Tailscale-User-Login' header of REQUEST, or nil."
+  (when-let* ((val (webx-request-header request "Tailscale-User-Login"))
+              (trimmed (string-trim val))
+              ((not (string-empty-p trimmed))))
+    trimmed))
+
 (defun webx-request-suppress-log (request)
   "Suppress happy-path completion logging for REQUEST.
 Sets `:suppress-log' to t in REQUEST's state plist so the transport
@@ -376,8 +383,10 @@ yield a 500 response instead of propagating."
                (prefix (webx-request-prefix request))
                (state (plist-put (webx-request-state request)
                                  :route (webx-route-pattern route))))
-          (when (and (stringp prefix) (not (string-empty-p prefix)))
-            (setq state (plist-put state :route-prefix prefix)))
+          (if (and (stringp prefix) (not (string-empty-p prefix)))
+              (setq state (plist-put state :route-prefix prefix))
+            (when (plist-member state :route-prefix)
+              (setq state (plist-put state :route-prefix nil))))
           (when-let* ((name (webx-route-name route)))
             (setq state (plist-put state :route-name name)))
           (setf (webx-request-state request) state)
