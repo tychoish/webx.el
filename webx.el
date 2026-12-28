@@ -3,7 +3,7 @@
 ;; Author: sam kleinman <sam@tychoish.com>
 ;; Maintainer: sam kleinman <sam@tychoish.com>
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "29.1") (web-server "0.1.2") (modus-themes "4.0.0") (annotated-completing-read "0.1"))
+;; Package-Requires: ((emacs "29.1") (web-server "0.1.2") (modus-themes "4.0.0") (annotated-completing-read "0.1") (logx "0.2.0"))
 ;; Keywords: comm, hypermedia, tools
 ;; URL: https://github.com/tychoish/webx.el
 

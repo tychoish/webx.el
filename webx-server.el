@@ -25,6 +25,7 @@
 
 (require 'cl-lib)
 (require 'eieio)
+(require 'logx)
 (require 'map)
 (require 'mm-encode)
 (require 'seq)
@@ -32,6 +33,56 @@
 (require 'url-util)
 (require 'web-server)
 (require 'webx)
+
+(defcustom webx-server-log-enabled t
+  "When non-nil, emit structured `logx' events for HTTP requests."
+  :type 'boolean
+  :group 'webx)
+
+(defvar webx-server-request-hook nil
+  "Functions called with a telemetry plist when an HTTP request finishes.
+Plist keys: `:request-id', `:method', `:path', `:prefix', `:status',
+`:duration-ms', and optional `:error'.")
+
+(defvar webx-server--next-request-id 0
+  "Monotonic counter for request correlation IDs.")
+
+(defun webx-server--finish-telemetry (request response &optional err-msg)
+  "Emit `logx' event and run `webx-server-request-hook' for REQUEST.
+RESPONSE is the normalized `webx-response'.  ERR-MSG records any error."
+  (let* ((state (webx-request-state request))
+         (req-id (plist-get state :request-id))
+         (started (plist-get state :request-start))
+         (duration-ms (if started (* 1000.0 (- (float-time) started)) 0.0))
+         (method (webx-request-method request))
+         (path (webx-request-path request))
+         (prefix (webx-request-prefix request))
+         (status (if (webx-response-p response)
+                     (webx-response-status response)
+                   500))
+         (event (list :request-id req-id
+                      :method method
+                      :path path
+                      :prefix prefix
+                      :status status
+                      :duration-ms duration-ms
+                      :error err-msg)))
+    (when webx-server-log-enabled
+      (cond
+       ((or err-msg (>= status 500))
+        (logx-error :cat 'webx :msg "HTTP request failed"
+                    :request-id req-id :method method :path path
+                    :status status :duration_ms duration-ms :error err-msg))
+       ((>= status 400)
+        (logx-warn :cat 'webx :msg "HTTP client error"
+                   :request-id req-id :method method :path path
+                   :status status :duration_ms duration-ms))
+       (t
+        (logx-info :cat 'webx :msg "HTTP request completed"
+                   :request-id req-id :method method :path path
+                   :status status :duration_ms duration-ms))))
+    (when webx-server-request-hook
+      (run-hook-with-args 'webx-server-request-hook event))))
 
 (defconst webx-server--http-methods
   '((:GET . GET)
@@ -355,10 +406,13 @@ with `:opcode', `:payload', and `:rest'."
       (unless (string-empty-p body)
         (process-send-string proc body)))))
 
-(defun webx-server--async-respond (server ws-req request response)
-  "Deliver async RESPONSE for WS-REQ and REQUEST on SERVER and close."
-  (let ((proc (webx-request-process request)))
-    (ignore-errors (webx-server-send-response proc response))
+(defun webx-server--async-respond (server ws-req request response &optional err-msg)
+  "Deliver async RESPONSE for WS-REQ and REQUEST on SERVER and close.
+Optional ERR-MSG is forwarded to request telemetry."
+  (let ((proc (webx-request-process request))
+        (norm (webx-response-normalize response)))
+    (ignore-errors (webx-server-send-response proc norm))
+    (webx-server--finish-telemetry request norm err-msg)
     (webx-server--remove-ws-request server ws-req)
     (when (and (processp proc) (process-live-p proc))
       (delete-process proc))))
@@ -442,15 +496,21 @@ with `:opcode', `:payload', and `:rest'."
                                  (webx-dispatch (webx-server-routes server) req))))
              (respond-fn (lambda (req resp)
                            (webx-server--async-respond server ws-req req resp)))
-             (webx-respond-function respond-fn))
+             (req-id (format "req-%d" (cl-incf webx-server--next-request-id)))
+             (webx-respond-function respond-fn)
+             (err-msg nil))
         (setf (webx-request-state request)
-              (plist-put (webx-request-state request)
-                         :webx-respond respond-fn))
+              (thread-first (webx-request-state request)
+                (plist-put :webx-respond respond-fn)
+                (plist-put :request-id req-id)
+                (plist-put :request-start (float-time))))
         (let ((result (condition-case err
                           (webx-response-normalize
                            (webx-server--apply-middleware
                             (webx-server-middleware server) base-handler request))
-                        (error (webx-error 500 (error-message-string err))))))
+                        (error
+                         (setq err-msg (error-message-string err))
+                         (webx-error 500 err-msg)))))
           (if (eq result :async)
               (progn
                 (set-process-plist
@@ -458,6 +518,7 @@ with `:opcode', `:payload', and `:rest'."
                  (plist-put (process-plist proc) :webx-async-server server))
                 :keep-alive)
             (webx-server-send-response proc result)
+            (webx-server--finish-telemetry request result err-msg)
             nil))))))
 
 (defun webx-server--body-filter (proc chunk)
