@@ -39,48 +39,131 @@
   :type 'boolean
   :group 'webx)
 
+(defcustom webx-server-log-completed t
+  "When non-nil, log happy-path HTTP completions at INFO level.
+When nil, suppress non-error completion messages (status < 400) while
+continuing to log 4xx client errors, 5xx failures, and errors, and
+continuing to run `webx-server-request-hook'."
+  :type 'boolean
+  :group 'webx)
+
 (defvar webx-server-request-hook nil
   "Functions called with a telemetry plist when an HTTP request finishes.
-Plist keys: `:request-id', `:method', `:path', `:prefix', `:status',
-`:duration-ms', and optional `:error'.")
+Plist keys: `:request-id', `:method', `:path', `:prefix', `:route',
+`:status', `:outcome', `:duration-ms', and optional `:route-name',
+`:user', and `:error'.")
 
-(defvar webx-server--next-request-id 0
-  "Monotonic counter for request correlation IDs.")
+(defun webx-server--random-bytes (count)
+  "Return a unibyte string of COUNT random bytes.
+Reads from `/dev/urandom' when available, falling back to `random'."
+  (or (and (file-readable-p "/dev/urandom")
+           (condition-case nil
+               (with-temp-buffer
+                 (set-buffer-multibyte nil)
+                 (insert-file-contents-literally "/dev/urandom" nil nil count)
+                 (when (= (buffer-size) count)
+                   (buffer-string)))
+             (file-error nil)))
+      (let ((bytes (make-string count 0)))
+        (dotimes (i count)
+          (aset bytes i (random 256)))
+        bytes)))
+
+(defun webx-server--generate-request-id ()
+  "Return a lowercase RFC 4122 UUID v4 string for request correlation."
+  (let ((bytes (webx-server--random-bytes 16)))
+    ;; Set version 4 (0100xxxx) and RFC 4122 variant (10xxxxxx).
+    (aset bytes 6 (logior (logand (aref bytes 6) #x0f) #x40))
+    (aset bytes 8 (logior (logand (aref bytes 8) #x3f) #x80))
+    (format "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x"
+            (aref bytes 0) (aref bytes 1) (aref bytes 2) (aref bytes 3)
+            (aref bytes 4) (aref bytes 5) (aref bytes 6) (aref bytes 7)
+            (aref bytes 8) (aref bytes 9) (aref bytes 10) (aref bytes 11)
+            (aref bytes 12) (aref bytes 13) (aref bytes 14) (aref bytes 15))))
+
+(defun webx-server--format-target (prefix route path)
+  "Return the display target for PREFIX, matched ROUTE, and PATH."
+  (let ((base (or (and (stringp route) (not (string-empty-p route)) route)
+                  path
+                  "/")))
+    (if (and (stringp prefix)
+             (not (string-empty-p prefix))
+             (not (string-prefix-p prefix base)))
+        (concat (string-remove-suffix "/" prefix) base)
+      base)))
 
 (defun webx-server--finish-telemetry (request response &optional err-msg)
   "Emit `logx' event and run `webx-server-request-hook' for REQUEST.
 RESPONSE is the normalized `webx-response'.  ERR-MSG records any error."
   (let* ((state (webx-request-state request))
          (req-id (plist-get state :request-id))
-         (started (plist-get state :request-start))
-         (duration-ms (if started (* 1000.0 (- (float-time) started)) 0.0))
+         (route (plist-get state :route))
+         (route-name (plist-get state :route-name))
+         (suppress-log (plist-get state :suppress-log))
+         (user (or (plist-get (plist-get state :tailnet-user) :login)
+                   (when-let* ((hdr (webx-request-header request "Tailscale-User-Login"))
+                               (trimmed (string-trim hdr))
+                               ((not (string-empty-p trimmed))))
+                     trimmed)))
+         (duration-ms (or (webx-request-duration-ms request) 0.0))
          (method (webx-request-method request))
          (path (webx-request-path request))
          (prefix (webx-request-prefix request))
+         (display-prefix (if (and (stringp prefix) (not (string-empty-p prefix)))
+                             prefix
+                           (plist-get state :route-prefix)))
+         (target (webx-server--format-target display-prefix route path))
          (status (if (webx-response-p response)
                      (webx-response-status response)
                    500))
-         (event (list :request-id req-id
-                      :method method
-                      :path path
-                      :prefix prefix
-                      :status status
-                      :duration-ms duration-ms
-                      :error err-msg)))
-    (when webx-server-log-enabled
-      (cond
-       ((or err-msg (>= status 500))
-        (logx-error :cat 'webx :msg "HTTP request failed"
-                    :request-id req-id :method method :path path
-                    :status status :duration_ms duration-ms :error err-msg))
-       ((>= status 400)
-        (logx-warn :cat 'webx :msg "HTTP client error"
-                   :request-id req-id :method method :path path
-                   :status status :duration_ms duration-ms))
-       (t
-        (logx-info :cat 'webx :msg "HTTP request completed"
-                   :request-id req-id :method method :path path
-                   :status status :duration_ms duration-ms))))
+         (outcome (cond
+                   ((or err-msg (>= status 500)) "error")
+                   ((>= status 400) "client-error")
+                   (t "ok")))
+         (event (append
+                 (list :request-id req-id
+                       :method method
+                       :path path
+                       :prefix prefix
+                       :route route
+                       :status status
+                       :outcome outcome
+                       :duration-ms duration-ms
+                       :error err-msg)
+                 (when route-name (list :route-name route-name))
+                 (when user (list :user user)))))
+    (when (and webx-server-log-enabled (fboundp 'logx--emit-event))
+      (let* ((meta (format "(dur:%.2fms%s)"
+                           duration-ms
+                           (if user (format " user:%s" user) "")))
+             (lvl (cond
+                   ((or err-msg (>= status 500)) 'error)
+                   ((>= status 400) 'warn)
+                   ((and webx-server-log-completed (not suppress-log)) 'info)
+                   (t nil))))
+        (when (and lvl (logx--level-enabled-p lvl 'webx))
+          (let ((msg (pcase lvl
+                       ('error (format "HTTP request failed: %s %s -> %d %s %s%s"
+                                       method target status outcome meta
+                                       (if err-msg (format ": %s" err-msg) "")))
+                       ('warn (format "HTTP client error: %s %s -> %d %s %s"
+                                      method target status outcome meta))
+                       ('info (format "HTTP request completed: %s %s -> %d %s %s"
+                                      method target status outcome meta))))
+                (data (append
+                       (list :request-id req-id
+                             :method method
+                             :path path
+                             :route route
+                             :status status
+                             :outcome outcome
+                             :duration_ms duration-ms)
+                       (when route-name (list :route-name route-name))
+                       (when user (list :user user))
+                       (when (eq lvl 'error) (list :error err-msg)))))
+            (logx--emit-event lvl 'webx msg
+                              (list :fn 'webx-server--finish-telemetry)
+                              data)))))
     (when webx-server-request-hook
       (run-hook-with-args 'webx-server-request-hook event))))
 
@@ -496,7 +579,7 @@ Optional ERR-MSG is forwarded to request telemetry."
                                  (webx-dispatch (webx-server-routes server) req))))
              (respond-fn (lambda (req resp)
                            (webx-server--async-respond server ws-req req resp)))
-             (req-id (format "req-%d" (cl-incf webx-server--next-request-id)))
+             (req-id (webx-server--generate-request-id))
              (webx-respond-function respond-fn)
              (err-msg nil))
         (setf (webx-request-state request)

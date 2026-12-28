@@ -72,27 +72,143 @@
         (when (buffer-live-p svc-buf) (kill-buffer svc-buf))
         (when (buffer-live-p stats-buf) (kill-buffer stats-buf))))))
 
+(ert-deftest test-webx-server-generate-request-id-uuid-v4 ()
+  (let ((re "\\`[0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-4[0-9a-f]\\{3\\}-[89ab][0-9a-f]\\{3\\}-[0-9a-f]\\{12\\}\\'")
+        (id1 (webx-server--generate-request-id))
+        (id2 (webx-server--generate-request-id)))
+    (should (string-match-p re id1))
+    (should (string-match-p re id2))
+    (should-not (equal id1 id2)))
+  ;; Exercise the pure-Elisp fallback when /dev/urandom is unavailable.
+  (cl-letf (((symbol-function 'file-readable-p) (lambda (_path) nil)))
+    (let ((fallback (webx-server--generate-request-id)))
+      (should (string-match-p
+               "\\`[0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-4[0-9a-f]\\{3\\}-[89ab][0-9a-f]\\{3\\}-[0-9a-f]\\{12\\}\\'"
+               fallback)))))
+
 (ert-deftest test-webx-server-telemetry-and-logx-toggle ()
   (let ((captured nil)
-        (logx-calls 0)
+        (logx-events nil)
         (webx-server-request-hook nil)
-        (req (webx-request-create :method 'GET :path "/hello" :prefix "/app"
-                                  :state '(:request-id "req-9" :request-start 0.0))))
+        (req (webx-request-create :method 'GET :path "/hello/world" :prefix "/app"
+                                  :state (list :request-id "req-9"
+                                               :request-start (float-time)
+                                               :route "/hello/:name"
+                                               :route-name 'app-hello))))
     (cl-letf (((symbol-function 'logx--emit-event)
-               (lambda (&rest _args) (cl-incf logx-calls))))
+               (lambda (level cat msg _src data)
+                 (push (list :level level :cat cat :msg msg :data data)
+                       logx-events))))
+      ;; Happy path emits rich INFO message and hook event with route/outcome.
       (let ((webx-server-request-hook (list (lambda (ev) (push ev captured))))
-            (webx-server-log-enabled t))
+            (webx-server-log-enabled t)
+            (webx-server-log-completed t))
         (webx-server--finish-telemetry req (webx-text "hi"))
         (should (= 1 (length captured)))
-        (should (equal "req-9" (plist-get (car captured) :request-id)))
-        (should (= 200 (plist-get (car captured) :status)))
-        (should (= 1 logx-calls)))
+        (let ((ev (car captured))
+              (log (car logx-events)))
+          (should (equal "req-9" (plist-get ev :request-id)))
+          (should (= 200 (plist-get ev :status)))
+          (should (equal "/hello/:name" (plist-get ev :route)))
+          (should (eq 'app-hello (plist-get ev :route-name)))
+          (should (equal "ok" (plist-get ev :outcome)))
+          (should (= 1 (length logx-events)))
+          (should (eq 'info (plist-get log :level)))
+          (should (string-match-p
+                   "HTTP request completed: GET /app/hello/:name -> 200 ok (dur:[0-9]+\\.[0-9]\\{2\\}ms)"
+                   (plist-get log :msg)))
+          (should (equal "/hello/:name" (plist-get (plist-get log :data) :route)))
+          (should (eq 'app-hello (plist-get (plist-get log :data) :route-name)))
+          (should (equal "ok" (plist-get (plist-get log :data) :outcome)))))
+      ;; Master toggle disables all logx emission while hook still runs.
       (let ((webx-server-request-hook (list (lambda (ev) (push ev captured))))
             (webx-server-log-enabled nil))
         (webx-server--finish-telemetry req (webx-error 500 "err") "err")
         (should (= 2 (length captured)))
         (should (= 500 (plist-get (car captured) :status)))
-        (should (= 1 logx-calls))))))
+        (should (equal "error" (plist-get (car captured) :outcome)))
+        (should (= 1 (length logx-events))))
+      ;; webx-server-log-completed nil suppresses happy-path INFO only.
+      (let ((webx-server-request-hook (list (lambda (ev) (push ev captured))))
+            (webx-server-log-enabled t)
+            (webx-server-log-completed nil))
+        (webx-server--finish-telemetry req (webx-text "ok"))
+        (should (= 3 (length captured)))
+        (should (= 1 (length logx-events)))
+        (webx-server--finish-telemetry req (webx-error 404 "missing"))
+        (should (= 2 (length logx-events)))
+        (should (eq 'warn (plist-get (car logx-events) :level)))
+        (should (equal "client-error"
+                       (plist-get (plist-get (car logx-events) :data) :outcome)))
+        (should (string-match-p
+                 "HTTP client error: GET /app/hello/:name -> 404 client-error (dur:[0-9]+\\.[0-9]\\{2\\}ms)"
+                 (plist-get (car logx-events) :msg)))
+        (webx-server--finish-telemetry req (webx-error 500 "boom") "boom")
+        (should (= 3 (length logx-events)))
+        (should (eq 'error (plist-get (car logx-events) :level)))
+        (should (string-match-p
+                 "HTTP request failed: GET /app/hello/:name -> 500 error (dur:[0-9]+\\.[0-9]\\{2\\}ms): boom"
+                 (plist-get (car logx-events) :msg))))
+      ;; webx-request-suppress-log suppresses happy-path INFO, not errors or hooks.
+      (let ((webx-server-request-hook (list (lambda (ev) (push ev captured))))
+            (webx-server-log-enabled t)
+            (webx-server-log-completed t)
+            (suppressed-req (webx-request-create :method 'GET :path "/note/1"
+                                                 :state (list :request-id "req-10"
+                                                              :request-start (float-time)
+                                                              :route "/note/:id"))))
+        (webx-request-suppress-log suppressed-req)
+        (webx-server--finish-telemetry suppressed-req (webx-text "ok"))
+        (should (= 6 (length captured)))
+        (should (= 3 (length logx-events)))
+        (should-not (plist-member (car captured) :route-name))
+        (webx-server--finish-telemetry suppressed-req (webx-error 400 "bad"))
+        (should (= 4 (length logx-events)))
+        (should (eq 'warn (plist-get (car logx-events) :level)))
+        (should-not (plist-member (plist-get (car logx-events) :data) :route-name))
+        (webx-server--finish-telemetry suppressed-req (webx-error 500 "fail") "fail")
+        (should (= 5 (length logx-events)))
+        (should (eq 'error (plist-get (car logx-events) :level))))
+      ;; Mounted apps preserve :route-prefix for log target when outer prefix is "".
+      (let ((webx-server-request-hook nil)
+            (webx-server-log-enabled t)
+            (webx-server-log-completed t)
+            (mounted-req (webx-request-create :method 'GET :path "/denote/n/1" :prefix ""
+                                              :state (list :request-id "req-11"
+                                                           :request-start (float-time)
+                                                           :route "/n/:id"
+                                                           :route-prefix "/denote"))))
+        (webx-server--finish-telemetry mounted-req (webx-text "ok"))
+        (should (= 6 (length logx-events)))
+        (should (string-match-p
+                 "HTTP request completed: GET /denote/n/:id -> 200 ok (dur:[0-9]+\\.[0-9]\\{2\\}ms)"
+                 (plist-get (car logx-events) :msg))))
+      ;; User identity from :tailnet-user state or Tailscale-User-Login header.
+      (let ((webx-server-request-hook (list (lambda (ev) (push ev captured))))
+            (webx-server-log-enabled t)
+            (webx-server-log-completed t)
+            (state-user-req (webx-request-create
+                             :method 'GET :path "/whoami"
+                             :state (list :request-id "req-12"
+                                          :request-start (float-time)
+                                          :tailnet-user '(:login "alice@example.com"))))
+            (hdr-user-req (webx-request-create
+                           :method 'GET :path "/whoami"
+                           :headers '((:TAILSCALE-USER-LOGIN . "  bob@example.com  "))
+                           :state (list :request-id "req-13"
+                                        :request-start (float-time)))))
+        (webx-server--finish-telemetry state-user-req (webx-text "ok"))
+        (should (equal "alice@example.com" (plist-get (car captured) :user)))
+        (should (equal "alice@example.com"
+                       (plist-get (plist-get (car logx-events) :data) :user)))
+        (should (string-match-p "user:alice@example\\.com)"
+                                (plist-get (car logx-events) :msg)))
+        (webx-server--finish-telemetry hdr-user-req (webx-text "ok"))
+        (should (equal "bob@example.com" (plist-get (car captured) :user)))
+        (should (equal "bob@example.com"
+                       (plist-get (plist-get (car logx-events) :data) :user)))
+        (should (string-match-p "user:bob@example\\.com)"
+                                (plist-get (car logx-events) :msg)))))))
 
 (provide 'test-webx-stats)
 ;;; test-webx-stats.el ends here

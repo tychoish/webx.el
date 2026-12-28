@@ -120,6 +120,21 @@ preserve empty arrays and are accepted by `webx-json'."
   "Return non-nil when REQUEST uses a state-changing HTTP method."
   (memq (webx-request-method request) '(POST PUT PATCH DELETE)))
 
+(defun webx-request-suppress-log (request)
+  "Suppress happy-path completion logging for REQUEST.
+Sets `:suppress-log' to t in REQUEST's state plist so the transport
+skips its default INFO completion message while still logging warnings
+and errors and running telemetry hooks."
+  (setf (webx-request-state request)
+        (plist-put (webx-request-state request) :suppress-log t)))
+
+(defun webx-request-duration-ms (request)
+  "Return elapsed duration in milliseconds for REQUEST, or nil.
+Computes the elapsed time from `:request-start' in REQUEST's state
+plist when present."
+  (when-let* ((started (plist-get (webx-request-state request) :request-start)))
+    (* 1000.0 (- (float-time) started))))
+
 ;;; Responses
 
 (cl-defstruct (webx-response
@@ -357,11 +372,19 @@ yield a 500 response instead of propagating."
   (let ((method (webx-request-method request))
         (path (webx-request-path request)))
     (if-let* ((found (webx-find-route routes method path)))
-        (progn
+        (let* ((route (car found))
+               (prefix (webx-request-prefix request))
+               (state (plist-put (webx-request-state request)
+                                 :route (webx-route-pattern route))))
+          (when (and (stringp prefix) (not (string-empty-p prefix)))
+            (setq state (plist-put state :route-prefix prefix)))
+          (when-let* ((name (webx-route-name route)))
+            (setq state (plist-put state :route-name name)))
+          (setf (webx-request-state request) state)
           (setf (webx-request-params request) (cdr found))
           (condition-case err
               (webx-response-normalize
-               (funcall (webx-route-handler (car found)) request))
+               (funcall (webx-route-handler route) request))
             (user-error (webx-error 400 (error-message-string err)))
             (json-error (webx-error 400 "Invalid JSON request body"))
             (error

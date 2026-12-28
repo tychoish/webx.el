@@ -122,6 +122,33 @@
     (should (eq :async
                 (webx-dispatch routes (webx-request-create :method 'GET :path "/wait"))))))
 
+(ert-deftest test-webx-dispatch-route-context-and-helpers ()
+  "Verify :route, :route-name, suppress-log, and duration helpers."
+  (let* ((named (webx-route 'GET "/note/:id"
+                            (lambda (req)
+                              (webx-request-suppress-log req)
+                              (webx-text "ok"))
+                            'my-note-route))
+         (unnamed (webx-route 'GET "/ping"
+                              (lambda (_req) (webx-text "pong"))))
+         (routes (list named unnamed))
+         (req1 (webx-request-create :method 'GET :path "/note/abc"
+                                    :state (list :request-id "id-1"
+                                                 :request-start (- (float-time) 0.05))))
+         (req2 (webx-request-create :method 'GET :path "/ping")))
+    (webx-dispatch routes req1)
+    (should (equal "id-1" (plist-get (webx-request-state req1) :request-id)))
+    (should (equal "/note/:id" (plist-get (webx-request-state req1) :route)))
+    (should (eq 'my-note-route (plist-get (webx-request-state req1) :route-name)))
+    (should (eq t (plist-get (webx-request-state req1) :suppress-log)))
+    (let ((dur (webx-request-duration-ms req1)))
+      (should (floatp dur))
+      (should (>= dur 0.0)))
+    (webx-dispatch routes req2)
+    (should (equal "/ping" (plist-get (webx-request-state req2) :route)))
+    (should-not (plist-member (webx-request-state req2) :route-name))
+    (should-not (webx-request-duration-ms req2))))
+
 (webx-defroutes test-webx--sample-routes "Sample route table.")
 
 (ert-deftest test-webx-defroute-replaces-by-name ()
