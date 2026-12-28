@@ -517,7 +517,9 @@ Optional ERR-MSG is forwarded to request telemetry."
                  proc
                  (plist-put (process-plist proc) :webx-async-server server))
                 :keep-alive)
-            (webx-server-send-response proc result)
+            (condition-case err
+                (webx-server-send-response proc result)
+              (error (setq err-msg (error-message-string err))))
             (webx-server--finish-telemetry request result err-msg)
             nil))))))
 
