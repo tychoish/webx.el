@@ -2372,8 +2372,11 @@ function createCommandMenu(options) {
     let doc = ((__eliscript_value_2) => __eliscript_truthy7(__eliscript_value_2) ? __eliscript_value_2 : dialog["ownerDocument"])(options["document"]);
     let input = ((__eliscript_value_3) => __eliscript_truthy7(__eliscript_value_3) ? __eliscript_value_3 : dialog["querySelector"]("[role=combobox]"))(options["input"]);
     let results = ((__eliscript_value_4) => __eliscript_truthy7(__eliscript_value_4) ? __eliscript_value_4 : dialog["querySelector"]("[role=listbox]"))(options["results"]);
-    let closeButton = ((__eliscript_value_5) => __eliscript_truthy7(__eliscript_value_5) ? __eliscript_value_5 : dialog["querySelector"](String("#") + String(dialog["id"]) + String("-close")))(options["closeButton"]);
-    let limit = ((__eliscript_value_6) => __eliscript_truthy7(__eliscript_value_6) ? __eliscript_value_6 : 40)(options["limit"]);
+    let preview = ((__eliscript_value_5) => __eliscript_truthy7(__eliscript_value_5) ? __eliscript_value_5 : dialog["querySelector"](String("#") + String(dialog["id"]) + String("-preview")))(options["preview"]);
+    let renderPreview = options["renderPreview"];
+    let onOpen = options["onOpen"];
+    let closeButton = ((__eliscript_value_6) => __eliscript_truthy7(__eliscript_value_6) ? __eliscript_value_6 : dialog["querySelector"](String("#") + String(dialog["id"]) + String("-close")))(options["closeButton"]);
+    let limit = ((__eliscript_value_7) => __eliscript_truthy7(__eliscript_value_7) ? __eliscript_value_7 : 40)(options["limit"]);
     let matches = [];
     let selected = 0;
     let previous = null;
@@ -2384,6 +2387,14 @@ function createCommandMenu(options) {
     let listeners = [];
     let listen = null;
     let choose = null;
+    let updatePreview = null;
+    updatePreview = () => {
+      if (__eliscript_truthy7(preview) && __eliscript_truthy7(renderPreview)) {
+        return renderPreview(numericRelation(">", (matches ?? []).length, 0) ? matches[selected] : null, preview);
+      } else {
+        return null;
+      }
+    };
     listen = (node, event, handler) => {
       node["addEventListener"](event, handler);
       return listeners["push"](() => {
@@ -2427,25 +2438,45 @@ function createCommandMenu(options) {
           node["addEventListener"]("click", () => {
             return choose(index);
           });
+          node["addEventListener"]("pointerenter", () => {
+            if (!(selected === index)) {
+              selected = index;
+              {
+                let prevEl = results["querySelector"]("[aria-selected=true]");
+                if (__eliscript_truthy7(prevEl)) {
+                  prevEl["setAttribute"]("aria-selected", "false");
+                }
+              }
+              node["setAttribute"]("aria-selected", "true");
+              input["setAttribute"]("aria-activedescendant", node["id"]);
+              return updatePreview();
+            } else {
+              return null;
+            }
+          });
           return results["append"](node);
         }
       });
       if (numericRelation(">", (matches ?? []).length, 0)) {
-        return input["setAttribute"]("aria-activedescendant", String(results["id"]) + String("-option-") + String(selected));
+        input["setAttribute"]("aria-activedescendant", String(results["id"]) + String("-option-") + String(selected));
       } else {
         input["removeAttribute"]("aria-activedescendant");
         {
           let message = doc["createElement"]("p");
-          message["textContent"] = ((__eliscript_value_7) => __eliscript_truthy7(__eliscript_value_7) ? __eliscript_value_7 : "No matching items.")(options["emptyMessage"]);
-          return results["append"](message);
+          message["textContent"] = ((__eliscript_value_8) => __eliscript_truthy7(__eliscript_value_8) ? __eliscript_value_8 : "No matching items.")(options["emptyMessage"]);
+          results["append"](message);
         }
       }
+      return updatePreview();
     };
     open = () => {
       if (__eliscript_truthy7(alive)) {
         previous = doc["activeElement"];
         input["value"] = "";
         selected = 0;
+        if (__eliscript_truthy7(onOpen)) {
+          onOpen();
+        }
         paint();
         input["setAttribute"]("aria-expanded", "true");
         dialog["showModal"]();
@@ -2541,5 +2572,5 @@ export {
   createCommandMenu
 };
 
-//# debugId=69549032B62D86B164756E2164756E21
+//# debugId=39FD469795CBA75E64756E2164756E21
 //# sourceMappingURL=command-menu.mjs.map

@@ -51,10 +51,17 @@
     (should (equal (dom-attr node 'aria-label) "Find a record"))
     (should (equal (dom-attr input 'aria-expanded) "false"))
     (should (equal (dom-attr results 'role) "listbox"))
+    (should-not (dom-by-class node "webx-command-preview"))
     (let ((close (car (dom-by-tag node 'button))))
       (should (equal (dom-text close) "×"))
       (should (equal (dom-attr close 'aria-label) "Close"))
       (should (string-search "Ctrl-g" (dom-attr close 'title)))))
+  (let* ((preview-node (webx-command-menu :id "cmd" :title "Commander" :preview t))
+         (preview (car (dom-by-class preview-node "webx-command-preview"))))
+    (should preview)
+    (should (equal (dom-attr preview 'id) "cmd-preview"))
+    (should (string-search "webx-command-menu--with-preview"
+                           (dom-attr preview-node 'class))))
   (should-error (webx-command-menu :id "bad id") :type 'user-error))
 
 (ert-deftest webx-view-prose-uses-text-and-optional-heading ()

@@ -138,29 +138,42 @@ Include `webx-view-stylesheet' in the page's styles."
                             ,@(webx-view--children inspector))))))))
 
 (cl-defun webx-command-menu (&key (id "webx-command-menu")
-                                 (title "Find a command") search-label)
+                                 (title "Find a command") search-label preview)
   "Build an optional search dialog identified by ID and named TITLE.
-SEARCH-LABEL names its combobox, defaulting to TITLE.  The shared
-`createCommandMenu' enhancement supplies results, selection and focus.
-ID scopes query/results/close child identities.  Keep essential navigation
-available as ordinary links outside this optional dialog."
+SEARCH-LABEL names its combobox, defaulting to TITLE.  When PREVIEW
+is non-nil, add a side-by-side preview inset (`#<ID>-preview').
+The shared `createCommandMenu' enhancement supplies results,
+selection, preview rendering and focus.  ID scopes child identities.
+Keep essential navigation available as ordinary links outside this
+optional dialog."
   (webx-view--identity id)
-  `(dialog ((id . ,id) (class . "webx-command-menu") (aria-label . ,title))
-           (div ((class . "webx-command-input"))
-                (input ((id . ,(concat id "-query")) (type . "search")
-                        (aria-label . ,(or search-label title))
-                        (role . "combobox")
-                        (aria-controls . ,(concat id "-results"))
-                        (aria-expanded . "false") (aria-autocomplete . "list")
-                        (placeholder . ,title) (autocomplete . "off")))
-                (button ((id . ,(concat id "-close")) (type . "button")
-                         (class . "webx-command-close")
-                         (aria-label . "Close")
-                         (title . "Close (Esc / Ctrl-g)"))
-                        "×"))
-           (div ((id . ,(concat id "-results"))
-                 (class . "webx-command-results") (role . "listbox")
-                 (aria-label . ,title)) " ")))
+  (let ((results `(div ((id . ,(concat id "-results"))
+                        (class . "webx-command-results") (role . "listbox")
+                        (aria-label . ,title)) " "))
+        (dialog-class (if preview
+                          "webx-command-menu webx-command-menu--with-preview"
+                        "webx-command-menu")))
+    `(dialog ((id . ,id) (class . ,dialog-class) (aria-label . ,title))
+             (div ((class . "webx-command-input"))
+                  (input ((id . ,(concat id "-query")) (type . "search")
+                          (aria-label . ,(or search-label title))
+                          (role . "combobox")
+                          (aria-controls . ,(concat id "-results"))
+                          (aria-expanded . "false") (aria-autocomplete . "list")
+                          (placeholder . ,title) (autocomplete . "off")))
+                  (button ((id . ,(concat id "-close")) (type . "button")
+                           (class . "webx-command-close")
+                           (aria-label . "Close")
+                           (title . "Close (Esc / Ctrl-g)"))
+                          "×"))
+             ,(if preview
+                  `(div ((class . "webx-command-body"))
+                        ,results
+                        (aside ((id . ,(concat id "-preview"))
+                                (class . "webx-command-preview")
+                                (aria-label . "Preview"))
+                               " "))
+                results))))
 
 (cl-defun webx-popup-menu (&key (id "webx-popup-menu") label items
                                 trigger-class menu-label (align 'left))
@@ -464,9 +477,31 @@ readable without JavaScript; client controllers explicitly hide them."
      (flex . "0 1 18rem") (min-width . "0") (overflow-wrap . "anywhere"))
     (".webx-workspace[data-navigation-collapsed=true] > .webx-workspace-body > .webx-workspace-navigation,.webx-workspace[data-inspector-collapsed=true] > .webx-workspace-body > .webx-workspace-inspector"
      (display . "none"))
-    (".webx-command-menu" (width . "min(40rem, 90vw)")
-     (max-height . "85dvh") (overflow . "auto"))
-    (".webx-command-results" (max-height . "60dvh") (overflow-y . "auto"))
+    (".webx-command-menu"
+     (width . "min(40rem, 92vw)") (padding . "0")
+     (max-height . "85dvh") (overflow . "hidden")
+     (border . "1px solid var(--border)") (border-radius . "10px")
+     (background . "var(--bg-main)") (color . "var(--fg-main)")
+     (box-shadow . "0 18px 48px rgba(0, 0, 0, 0.22)"))
+    (".webx-command-menu::backdrop" (background . "rgba(17, 24, 39, 0.45)"))
+    (".webx-command-menu > .webx-command-input"
+     (padding . "12px 14px") (border-bottom . "1px solid var(--border)"))
+    (".webx-command-menu--with-preview" (width . "min(56rem, 94vw)"))
+    (".webx-command-body"
+     (display . "grid") (grid-template-columns . "minmax(16rem, 1fr) minmax(16rem, 1.1fr)")
+     (max-height . "min(65dvh, 32rem)") (min-height . "0"))
+    (".webx-command-results"
+     (max-height . "min(65dvh, 32rem)") (overflow-y . "auto")
+     (padding . "6px"))
+    (".webx-command-results [aria-selected=true]"
+     (background . "var(--bg-tint)") (border-color . "var(--accent)")
+     (color . "var(--accent)"))
+    (".webx-command-preview"
+     (border-inline-start . "1px solid var(--border)")
+     (background . "var(--bg-panel)") (color . "var(--fg-main)")
+     (padding . "14px 16px") (overflow-y . "auto")
+     (max-height . "min(65dvh, 32rem)") (font-size . "14px")
+     (line-height . "1.5") (overflow-wrap . "anywhere"))
     (".webx-popup-menu" (position . "relative") (display . "inline-block"))
     (".webx-popup-menu-trigger"
      (display . "inline-flex") (align-items . "center") (gap . ".4rem")
@@ -512,6 +547,11 @@ readable without JavaScript; client controllers explicitly hide them."
      (".webx-workspace-body" (flex-direction . "column"))
      (".webx-workspace-navigation,.webx-workspace-inspector" (flex . "auto"))
      (".webx-metadata" (grid-template-columns . "minmax(0, 1fr)"))
+     (".webx-command-body" (grid-template-columns . "minmax(0, 1fr)"))
+     (".webx-command-results" (max-height . "40dvh"))
+     (".webx-command-preview"
+      (border-inline-start . "0") (border-top . "1px solid var(--border)")
+      (max-height . "28dvh"))
      (".webx-wordmark,.webx-header .webx-btn-label,.webx-keyboard-hint"
       (position . "absolute") (width . "1px") (height . "1px")
       (padding . "0") (margin . "-1px") (overflow . "hidden")

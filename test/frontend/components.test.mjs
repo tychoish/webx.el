@@ -77,6 +77,24 @@ test('zero-age cache and independent cache keys retain exact caller policy',()=>
  const first=createMetadataCache(options),second=createMetadataCache({...options,key:'second'});
  first.write('one');second.write('two');expect(first.read().stale).toBe(false);now++;expect(first.read().stale).toBe(true);first.clear();expect(second.read().value).toBe('two');
 });
+test('command menu updates preview inset on open, navigation, and empty state',()=>{
+ const doc=document(),dialog=new Node(doc),input=new Node(doc,'input'),results=new Node(doc),preview=new Node(doc,'aside');results.id='cmd-results';preview.id='cmd-preview';
+ let opened=0;const records=[{title:'One',detail:'First detail'},{title:'Two',detail:'Second detail'}];
+ const menu=createCommandMenu({
+  document:doc,dialog,input,results,preview,
+  onOpen:()=>{opened++;},
+  items:()=>records,
+  search:(r,q)=>r.title.toLowerCase().includes(q),
+  renderItem:r=>{const n=new Node(doc,'button');n.textContent=r.title;return n;},
+  renderPreview:(r,el)=>{el.textContent=r?r.detail:'empty';},
+  onSelect:()=>{}
+ });
+ menu.open();expect(opened).toBe(1);expect(preview.textContent).toBe('First detail');
+ input.emit('keydown',{key:'ArrowDown'});expect(preview.textContent).toBe('Second detail');
+ input.value='nope';input.emit('input');expect(preview.textContent).toBe('empty');
+ menu.destroy();
+});
+
 test('command menus respect shortcut ownership, IME and destruction',()=>{
  const doc=document();let selections=0;const make=(extra={})=>{const dialog=new Node(doc,'dialog'),input=new Node(doc,'input'),results=new Node(doc),trigger=new Node(doc,'button');results.id='results-'+Math.random();return {dialog,input,results,trigger,api:createCommandMenu({document:doc,dialog,input,results,trigger,items:()=>['one'],search:()=>true,renderItem:()=>new Node(doc,'button'),onSelect:()=>selections++,...extra})};};
  const one=make(),two=make();doc.emit('keydown',{ctrlKey:true,key:'k',isComposing:true});expect(one.dialog.open).toBe(false);
