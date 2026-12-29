@@ -2585,7 +2585,143 @@ function initMobileShell(options) {
     }
   }
 }
+function initDisplayMenu(options) {
+  {
+    const __eliscript_value_10 = ((__eliscript_value_11) => __eliscript_truthy7(__eliscript_value_11) ? __eliscript_value_11 : {})(options);
+    {
+      let opts = __eliscript_value_10;
+      {
+        const __eliscript_value_12 = ((__eliscript_value_13) => __eliscript_truthy7(__eliscript_value_13) ? __eliscript_value_13 : document)(opts["document"]);
+        {
+          let doc = __eliscript_value_12;
+          {
+            const __eliscript_value_14 = ((__eliscript_value_15) => __eliscript_truthy7(__eliscript_value_15) ? __eliscript_value_15 : window)(opts["window"]);
+            {
+              let win = __eliscript_value_14;
+              {
+                let root = ((__eliscript_value_16) => __eliscript_truthy7(__eliscript_value_16) ? __eliscript_value_16 : doc["documentElement"])(opts["root"]);
+                let menu = ((__eliscript_value_17) => __eliscript_truthy7(__eliscript_value_17) ? __eliscript_value_17 : doc["querySelector"](".webx-display-menu"))(opts["menu"]);
+                let storagePrefix = ((__eliscript_value_18) => __eliscript_truthy7(__eliscript_value_18) ? __eliscript_value_18 : "webx-display")(opts["storageKey"]);
+                let themeBtns = doc["querySelectorAll"]("[data-webx-theme-choice]");
+                let fontBtns = doc["querySelectorAll"]("[data-webx-font-choice]");
+                let ctrlBtns = doc["querySelectorAll"]("[data-webx-controls-choice]");
+                let applyChoice = null;
+                let restore = null;
+                let save = null;
+                let bindGroup = null;
+                save = (key, val) => {
+                  if (__eliscript_truthy7(win) && __eliscript_truthy7(win["localStorage"])) {
+                    try {
+                      return win["localStorage"]["setItem"](String(storagePrefix) + String(":") + String(key), val);
+                    } catch (_err) {
+                      return null;
+                    }
+                  } else {
+                    return null;
+                  }
+                };
+                restore = (key) => {
+                  if (__eliscript_truthy7(win) && __eliscript_truthy7(win["localStorage"])) {
+                    try {
+                      return win["localStorage"]["getItem"](String(storagePrefix) + String(":") + String(key));
+                    } catch (_err) {
+                      return null;
+                    }
+                  } else {
+                    return null;
+                  }
+                };
+                applyChoice = (attr, buttons, value, persist) => {
+                  if (__eliscript_truthy7(root) && __eliscript_truthy7(value)) {
+                    root["setAttribute"](attr, value);
+                  }
+                  {
+                    let i = 0;
+                    while (numericRelation("<", i, (buttons ?? []).length)) {
+                      {
+                        let btn = buttons[i];
+                        let match = btn["getAttribute"](String("data-webx-") + String(attr === "data-theme" ? "theme" : attr === "data-font" ? "font" : "controls") + String("-choice")) === value;
+                        btn["setAttribute"]("aria-checked", __eliscript_truthy7(match) ? "true" : "false");
+                        btn["setAttribute"]("aria-pressed", __eliscript_truthy7(match) ? "true" : "false");
+                      }
+                      i = i + 1;
+                    }
+                  }
+                  if (__eliscript_truthy7(persist)) {
+                    return save(attr, value);
+                  } else {
+                    return null;
+                  }
+                };
+                bindGroup = (attr, dataAttr, buttons, fallback) => {
+                  {
+                    let saved = restore(attr);
+                    let existing = ((__eliscript_value_19) => __eliscript_truthy7(__eliscript_value_19) ? root["getAttribute"](attr) : __eliscript_value_19)(root);
+                    let initial = ((__eliscript_value_20) => __eliscript_truthy7(__eliscript_value_20) ? __eliscript_value_20 : ((__eliscript_value_21) => __eliscript_truthy7(__eliscript_value_21) ? __eliscript_value_21 : attr === "data-theme" ? null : fallback)(existing))(saved);
+                    if (__eliscript_truthy7(initial)) {
+                      applyChoice(attr, buttons, initial, false);
+                    }
+                    {
+                      let i = 0;
+                      while (numericRelation("<", i, (buttons ?? []).length)) {
+                        {
+                          let btn = buttons[i];
+                          btn["addEventListener"]("click", () => {
+                            return applyChoice(attr, buttons, btn["getAttribute"](dataAttr), true);
+                          });
+                        }
+                        i = i + 1;
+                      }
+                      return null;
+                    }
+                  }
+                };
+                if (__eliscript_truthy7(menu) && __eliscript_truthy7(root)) {
+                  bindGroup("data-theme", "data-webx-theme-choice", themeBtns, "light");
+                  bindGroup("data-font", "data-webx-font-choice", fontBtns, "serif");
+                  bindGroup("data-controls-display", "data-webx-controls-choice", ctrlBtns, "both");
+                  doc["addEventListener"]("keydown", (ev) => {
+                    if (ev["key"] === "Escape" && __eliscript_truthy7(menu["open"])) {
+                      menu["open"] = false;
+                      menu["removeAttribute"]("open");
+                      {
+                        let sum = menu["querySelector"]("summary");
+                        if (__eliscript_truthy7(sum)) {
+                          return sum["focus"]();
+                        } else {
+                          return null;
+                        }
+                      }
+                    } else {
+                      return null;
+                    }
+                  });
+                  doc["addEventListener"]("click", (ev) => {
+                    if (__eliscript_truthy7(menu["open"]) && __eliscript_truthy7(ev["target"]) && !__eliscript_truthy7(menu["contains"](ev["target"]))) {
+                      menu["open"] = false;
+                      return menu["removeAttribute"]("open");
+                    } else {
+                      return null;
+                    }
+                  });
+                }
+                return { "applyTheme": (v) => {
+                  return applyChoice("data-theme", themeBtns, v, true);
+                }, "applyFont": (v) => {
+                  return applyChoice("data-font", fontBtns, v, true);
+                }, "applyControls": (v) => {
+                  return applyChoice("data-controls-display", ctrlBtns, v, true);
+                } };
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
 export {
+  initDisplayMenu,
   initMobileShell,
   installKeyboardInset,
   isMobileViewport,
@@ -2593,5 +2729,5 @@ export {
   setTheme
 };
 
-//# debugId=CD698B4F923DC70864756E2164756E21
+//# debugId=267945768FA8E4B664756E2164756E21
 //# sourceMappingURL=mobile.mjs.map

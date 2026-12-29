@@ -223,11 +223,12 @@ Skip confirmation when NO-CONFIRM is non-nil or called non-interactively."
 (defun webx-service-list-start ()
   "Enable the app at point (if any) and start the shared webx server."
   (interactive)
-  (when-let* ((name (tabulated-list-get-id))
-              (app (webx-apps-get name)))
-    (setf (webx-app-enabled-p app) t))
-  (unless webx-apps--server
-    (webx-apps-start))
+  (let ((name (tabulated-list-get-id)))
+    (when-let* ((app (and name (webx-apps-get name))))
+      (setf (webx-app-enabled-p app) t))
+    (if webx-apps--server
+        (when name (webx-apps-start-app name))
+      (webx-apps-start)))
   (webx-service-list-refresh))
 
 (defun webx-service-list-stop ()

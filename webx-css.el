@@ -180,10 +180,14 @@ prefers-color-scheme dark overrides from DARK-THEME (default
        ("--font-sans" . ,webx-css-font-sans)
        ("--font-mono" . ,webx-css-font-mono)
        ("--font-serif" . ,webx-css-font-serif)
+       ("--font-ui" . "var(--font-serif)")
        ("--tap-min" . "44px")
        ("--nav-height" . "56px")
        ("--radius" . "8px")
+       ("--radius-control" . "6px")
        ("--webx-kb-inset" . "0px"))
+      ("[data-font=\"serif\"]" ("--font-ui" . "var(--font-serif)"))
+      ("[data-font=\"sans\"]" ("--font-ui" . "var(--font-sans)"))
       ("@media (prefers-color-scheme: dark)"
        (":root" ,@dark-vars))
       ("[data-theme=\"dark\"]" ,@dark-vars)
@@ -195,7 +199,7 @@ prefers-color-scheme dark overrides from DARK-THEME (default
    (webx-css-theme-rules)
    '(("*,*::before,*::after" (box-sizing . "border-box"))
      (html
-      (font-family . "var(--font-sans)")
+      (font-family . "var(--font-ui)")
       (color . "var(--fg-main)")
       (background . "var(--bg-main)")
       (line-height . "1.5")
@@ -223,15 +227,22 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (border-radius . "var(--radius)")
       (padding . "12px")
       (overflow-x . "auto"))
+     ("button,input,textarea,select"
+      (font-family . "var(--font-ui)"))
      ("input,textarea,select"
-      (font-family . "inherit")
       (font-size . "16px")
       (color . "var(--fg-main)")
       (background . "var(--bg-main)")
       (border . "1px solid var(--border)")
-      (border-radius . "var(--radius)")
-      (padding . "10px 12px")
-      (min-height . "var(--tap-min)"))
+      (border-radius . "var(--radius-control, 6px)")
+      (padding . "8px 12px")
+      (min-height . "var(--tap-min)")
+      (transition . "border-color 120ms ease,box-shadow 120ms ease,background-color 120ms ease"))
+     ("input:hover:not(:disabled),textarea:hover:not(:disabled),select:hover:not(:disabled)"
+      (border-color . "var(--border-strong)"))
+     ("button:disabled,input:disabled,textarea:disabled,select:disabled"
+      (opacity . "0.55")
+      (cursor . "not-allowed"))
      (".webx-shell"
       (display . "flex")
       (flex-direction . "column")
@@ -270,24 +281,40 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (display . "inline-flex")
       (align-items . "center")
       (justify-content . "center")
+      (gap . "6px")
       (min-height . "var(--tap-min)")
       (min-width . "var(--tap-min)")
-      (padding . "0 16px")
-      (border-radius . "var(--radius)")
+      (padding . "0 14px")
+      (border-radius . "var(--radius-control, 6px)")
       (border . "1px solid var(--accent)")
       (background . "var(--bg-button)")
       (color . "var(--fg-button)")
+      (font-family . "var(--font-ui)")
+      (font-size . "15px")
       (font-weight . "600")
       (cursor . "pointer")
+      (text-decoration . "none")
+      (transition . "background-color 120ms ease,border-color 120ms ease,color 120ms ease,box-shadow 120ms ease"))
+     (".webx-btn:hover:not(:disabled)"
+      (background . "var(--accent-strong)")
       (text-decoration . "none"))
-     (".webx-btn:hover" (background . "var(--accent-strong)") (text-decoration . "none"))
+     (".webx-btn:active:not(:disabled)"
+      (box-shadow . "inset 0 1px 2px rgba(0,0,0,0.16)"))
      (".webx-btn--secondary"
       (background . "var(--bg-main)")
       (color . "var(--fg-main)")
       (border-color . "var(--border)"))
-     (".webx-btn--secondary:hover"
-      (background . "var(--bg-soft)")
+     (".webx-btn--secondary:hover:not(:disabled)"
+      (background . "var(--bg-panel)")
       (border-color . "var(--border-strong)"))
+     (".webx-btn--secondary:active:not(:disabled)"
+      (background . "var(--bg-soft)")
+      (border-color . "var(--border-strong)")
+      (box-shadow . "inset 0 1px 2px rgba(0,0,0,0.12)"))
+     (".webx-btn--secondary[aria-expanded=true],.webx-btn--secondary[aria-pressed=true],.webx-btn--secondary[aria-selected=true]"
+      (background . "var(--bg-tint)")
+      (border-color . "var(--accent)")
+      (color . "var(--accent)"))
      (".webx-badge"
       (display . "inline-flex")
       (align-items . "center")

@@ -156,9 +156,22 @@
     (should (= 3 (length both)))
     (should (= 3 (length mono)))
     (should (string-search "Source+Code+Pro" both-html))
+    (should (string-search "Source+Sans+3" both-html))
     (should (string-search "Source+Serif+4" both-html))
     (should (string-search "Source+Code+Pro" mono-html))
-    (should-not (string-search "Source+Serif+4" mono-html))))
+    (should-not (string-search "Source+Serif+4" mono-html))
+    (should-not (string-search "Source+Sans+3" mono-html))))
+
+(ert-deftest webx-view-display-menu-and-controls ()
+  (let* ((menu (webx-display-menu :id "prefs" :controls-display "icons" :font "sans"))
+         (html (webx-dom-render menu))
+         (css (webx-css-render (webx-view-stylesheet))))
+    (should (string-search "id=\"prefs\"" html))
+    (should (string-search "data-webx-theme-choice=\"dark\"" html))
+    (should (string-search "data-webx-font-choice=\"sans\"" html))
+    (should (string-search "data-webx-controls-choice=\"icons\"" html))
+    (should (string-search ".webx-display-popover" css))
+    (should (string-search "webx-icon" (webx-dom-render (car (webx-control-content "◐" "Display")))))))
 
 (provide 'test-webx-view)
 ;;; test-webx-view.el ends here

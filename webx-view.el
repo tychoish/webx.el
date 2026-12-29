@@ -232,13 +232,87 @@ HREF sets the brand link target; TITLE sets its tooltip."
                  `((div ((class . "webx-header-controls"))
                         ,@(webx-view--children controls)))))))
 
+(defun webx-control-content (icon label)
+  "Return DOM children for a header or action button with ICON and LABEL."
+  `((span ((class . "webx-icon") (aria-hidden . "true")) ,icon)
+    (span ((class . "webx-btn-label")) ,label)))
+
+(cl-defun webx-display-menu (&key (id "webx-display") (label "Display")
+                                (icon "◐") (controls-display "both")
+                                (theme "light") (font "serif")
+                                (theme-group t) (font-group t)
+                                (controls-group t))
+  "Render a native `<details>' display-settings popover identified by ID.
+Exposes Theme (Light/Dark), Font (Serif/Sans), and Controls
+\(Icons/Labels/Both) radio groups styled by `webx-view-stylesheet'."
+  (webx-view--identity id)
+  (let ((btn-checked (lambda (a b) (if (string= a b) "true" "false"))))
+    `(details ((id . ,id) (class . "webx-display-menu"))
+              (summary ((id . ,(concat id "-trigger"))
+                        (class . "webx-display-trigger")
+                        (aria-label . ,(concat label " settings"))
+                        (title . ,(concat label " settings")))
+                       ,@(webx-control-content icon label))
+              (div ((class . "webx-display-popover") (role . "menu")
+                    (aria-label . ,(concat label " settings")))
+                   ,@(when theme-group
+                       `((div ((class . "webx-display-group") (role . "group")
+                               (aria-label . "Theme"))
+                              (span ((class . "webx-display-heading")) "Theme")
+                              (div ((class . "webx-display-options"))
+                                   (button ((type . "button") (role . "menuitemradio")
+                                            (data-webx-theme-choice . "light")
+                                            (aria-checked . ,(funcall btn-checked theme "light"))
+                                            (aria-pressed . ,(funcall btn-checked theme "light")))
+                                           "Light")
+                                   (button ((type . "button") (role . "menuitemradio")
+                                            (data-webx-theme-choice . "dark")
+                                            (aria-checked . ,(funcall btn-checked theme "dark"))
+                                            (aria-pressed . ,(funcall btn-checked theme "dark")))
+                                           "Dark")))))
+                   ,@(when font-group
+                       `((div ((class . "webx-display-group") (role . "group")
+                               (aria-label . "Font"))
+                              (span ((class . "webx-display-heading")) "Font")
+                              (div ((class . "webx-display-options"))
+                                   (button ((type . "button") (role . "menuitemradio")
+                                            (data-webx-font-choice . "serif")
+                                            (aria-checked . ,(funcall btn-checked font "serif"))
+                                            (aria-pressed . ,(funcall btn-checked font "serif")))
+                                           "Serif")
+                                   (button ((type . "button") (role . "menuitemradio")
+                                            (data-webx-font-choice . "sans")
+                                            (aria-checked . ,(funcall btn-checked font "sans"))
+                                            (aria-pressed . ,(funcall btn-checked font "sans")))
+                                           "Sans")))))
+                   ,@(when controls-group
+                       `((div ((class . "webx-display-group") (role . "group")
+                               (aria-label . "Controls"))
+                              (span ((class . "webx-display-heading")) "Controls")
+                              (div ((class . "webx-display-options webx-display-options--three"))
+                                   (button ((type . "button") (role . "menuitemradio")
+                                            (data-webx-controls-choice . "icons")
+                                            (aria-checked . ,(funcall btn-checked controls-display "icons"))
+                                            (aria-pressed . ,(funcall btn-checked controls-display "icons")))
+                                           "Icons")
+                                   (button ((type . "button") (role . "menuitemradio")
+                                            (data-webx-controls-choice . "labels")
+                                            (aria-checked . ,(funcall btn-checked controls-display "labels"))
+                                            (aria-pressed . ,(funcall btn-checked controls-display "labels")))
+                                           "Labels")
+                                   (button ((type . "button") (role . "menuitemradio")
+                                            (data-webx-controls-choice . "both")
+                                            (aria-checked . ,(funcall btn-checked controls-display "both"))
+                                            (aria-pressed . ,(funcall btn-checked controls-display "both")))
+                                           "Both")))))))))
+
 (cl-defun webx-view-font-head (&key mono-only)
   "Return Google Fonts `<link>' dom nodes suitable for `:head-extra'.
 When MONO-ONLY is non-nil, include only Source Code Pro; otherwise
-include both Source Code Pro and Source Serif 4."
+include Source Code Pro, Source Sans 3, and Source Serif 4."
   (let ((href (if mono-only
                   "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500&display=swap"
-                "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500&family=Source+Serif+4:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap")))
+                "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500;600&family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Source+Serif+4:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap")))
     `((link ((rel . "preconnect") (href . "https://fonts.googleapis.com")))
       (link ((rel . "preconnect") (href . "https://fonts.gstatic.com")
              (crossorigin . "anonymous")))
@@ -304,6 +378,57 @@ readable without JavaScript; client controllers explicitly hide them."
      (".webx-header-controls"
       (display . "inline-flex") (align-items . "center")
       (gap . "8px") (margin-inline-start . "auto"))
+     (".webx-icon" (font-size . "15px") (line-height . "1") (flex . "0 0 auto"))
+     (".webx-keyboard-hint"
+      (font-family . "var(--font-mono)") (font-size . "11px")
+      (color . "var(--fg-muted)") (background . "var(--bg-panel)")
+      (border . "1px solid var(--border)") (border-radius . "4px")
+      (padding . "1px 5px") (margin-inline-start . "2px"))
+     (".webx-header-link,.webx-display-trigger"
+      (display . "inline-flex") (align-items . "center") (gap . "6px")
+      (white-space . "nowrap") (font-family . "var(--font-ui)")
+      (font-size . "14px") (padding . "6px 10px")
+      (color . "var(--fg-main)") (background . "var(--bg-main)")
+      (border . "1px solid var(--border)") (border-radius . "var(--radius-control, 6px)")
+      (min-height . "var(--tap-min, 44px)") (cursor . "pointer")
+      (list-style . "none") (text-decoration . "none")
+      (transition . "background-color 120ms ease,border-color 120ms ease,color 120ms ease,box-shadow 120ms ease"))
+     (".webx-header-link:hover,.webx-display-trigger:hover"
+      (background . "var(--bg-panel)") (border-color . "var(--border-strong)")
+      (text-decoration . "none"))
+     (".webx-display-trigger::-webkit-details-marker" (display . "none"))
+     (".webx-display-menu" (position . "relative") (display . "inline-block"))
+     (".webx-display-menu[open] > .webx-display-trigger"
+      (background . "var(--bg-tint)") (border-color . "var(--accent)")
+      (color . "var(--accent)"))
+     (".webx-display-popover"
+      (position . "absolute") (top . "calc(100% + 6px)") (right . "0")
+      (z-index . "60") (min-width . "200px") (padding . "12px")
+      (background . "var(--bg-main)") (color . "var(--fg-main)")
+      (border . "1px solid var(--border)") (border-radius . "8px")
+      (box-shadow . "0 8px 24px rgba(0,0,0,0.14)")
+      (display . "flex") (flex-direction . "column") (gap . "12px"))
+     (".webx-display-group"
+      (display . "flex") (flex-direction . "column") (gap . "6px"))
+     (".webx-display-heading"
+      (font-size . "12px") (font-weight . "600") (color . "var(--fg-muted)")
+      (text-transform . "uppercase") (letter-spacing . "0.04em"))
+     (".webx-display-options"
+      (display . "grid") (grid-template-columns . "1fr 1fr") (gap . "6px"))
+     (".webx-display-options--three"
+      (grid-template-columns . "repeat(3,minmax(0,1fr))"))
+     (".webx-display-options button"
+      (display . "inline-flex") (align-items . "center") (justify-content . "center")
+      (min-height . "36px") (font-family . "var(--font-ui)") (font-size . "13px")
+      (padding . "5px 8px") (border . "1px solid var(--border)")
+      (border-radius . "var(--radius-control, 6px)")
+      (background . "var(--bg-main)") (color . "var(--fg-main)")
+      (cursor . "pointer"))
+     (".webx-display-options button:hover:not(:disabled)"
+      (background . "var(--bg-panel)") (border-color . "var(--border-strong)"))
+     (".webx-display-options button[aria-checked=true]"
+      (background . "var(--bg-tint)") (border-color . "var(--accent)")
+      (color . "var(--accent)") (font-weight . "600"))
      (".webx-metadata" (display . "grid")
      (grid-template-columns . "minmax(6rem, max-content) minmax(0, 1fr)")
      (gap . ".4rem 1rem") (padding . "1rem")
@@ -387,6 +512,13 @@ readable without JavaScript; client controllers explicitly hide them."
      (".webx-workspace-body" (flex-direction . "column"))
      (".webx-workspace-navigation,.webx-workspace-inspector" (flex . "auto"))
      (".webx-metadata" (grid-template-columns . "minmax(0, 1fr)"))
+     (".webx-wordmark,.webx-header .webx-btn-label,.webx-keyboard-hint"
+      (position . "absolute") (width . "1px") (height . "1px")
+      (padding . "0") (margin . "-1px") (overflow . "hidden")
+      (clip . "rect(0,0,0,0)") (white-space . "nowrap") (border . "0"))
+     (".webx-header button,.webx-display-trigger,.webx-header-link"
+      (padding . "6px 10px") (min-width . "var(--tap-min, 44px)")
+      (justify-content . "center"))
      (".webx-popup-menu" (display . "block") (max-width . "100%"))
      (".webx-popup-menu-list"
       (position . "static") (width . "100%") (max-width . "100%")

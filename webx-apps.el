@@ -47,7 +47,17 @@
   (ws-handler nil :documentation "Optional (CLIENT TEXT HUB) WS callback.")
   (stylesheet nil :documentation "Optional `webx-css' rule list.")
   (static-dir nil :documentation "Optional directory for `/static/*' assets.")
-  (enabled-p t :documentation "Non-nil when app is active for dispatch."))
+  (enabled-p t :documentation "Non-nil when app is active for dispatch.")
+  (enabled-predicate nil :documentation "Optional zero-arg predicate for automatic startup.")
+  (on-start nil :documentation "Optional callback (HUB) invoked when the app starts.")
+  (on-stop nil :documentation "Optional zero-arg callback invoked when the app stops.")
+  (started-p nil :documentation "Non-nil while the app's `:on-start' lifecycle is active."))
+
+(defcustom webx-service-modules nil
+  "List of webx application modules to require via `webx-apps-load-all'.
+External packages register themselves with `webx-apps-register' when loaded."
+  :type '(repeat symbol)
+  :group 'webx)
 
 (defvar webx-apps-registry (make-hash-table :test #'eq)
   "Hash table mapping app name symbols to `webx-app' structs.")
@@ -77,35 +87,88 @@
 ;;;###autoload
 (cl-defun webx-apps-register (name &key title prefix description routes
                                    ws-topics ws-handler stylesheet
-                                   static-dir (enabled-p t))
+                                   static-dir (enabled-p t)
+                                   enabled-predicate on-start on-stop)
   "Register application NAME in `webx-apps-registry' and return it.
 PREFIX defaults to \"/NAME\".  Rejects reserved prefixes and
 prefixes already owned by another app with `user-error'.
-Re-registering NAME replaces its existing entry.
+Re-registering NAME replaces its existing entry.  Loading a package
+and calling this function never starts the shared server or runs
+ON-START.
 
 TITLE, DESCRIPTION, ROUTES, WS-TOPICS, WS-HANDLER, STYLESHEET,
-STATIC-DIR, and ENABLED-P configure the `webx-app' descriptor."
+STATIC-DIR, ENABLED-P, ENABLED-PREDICATE, ON-START, and ON-STOP
+configure the `webx-app' descriptor."
   (let* ((norm-prefix (webx-apps--normalize-prefix
                        (or prefix (format "/%s" name))))
          (owner (webx-apps--prefix-owner norm-prefix)))
     (when (and owner (not (eq owner name)))
       (user-error "Prefix %s is already registered by %s" norm-prefix owner))
-    (let ((app (webx-app--create
-                :name name
-                :title (or title (symbol-name name))
-                :prefix norm-prefix
-                :description (or description "")
-                :routes routes
-                :ws-topics ws-topics
-                :ws-handler ws-handler
-                :stylesheet stylesheet
-                :static-dir static-dir
-                :enabled-p enabled-p)))
+    (let* ((existing (map-elt webx-apps-registry name))
+           (app (webx-app--create
+                 :name name
+                 :title (or title (symbol-name name))
+                 :prefix norm-prefix
+                 :description (or description "")
+                 :routes routes
+                 :ws-topics ws-topics
+                 :ws-handler ws-handler
+                 :stylesheet stylesheet
+                 :static-dir static-dir
+                 :enabled-p enabled-p
+                 :enabled-predicate enabled-predicate
+                 :on-start on-start
+                 :on-stop on-stop
+                 :started-p (and existing (webx-app-started-p existing)))))
       (setf (map-elt webx-apps-registry name) app)
       app)))
 
+(defun webx-apps--run-on-start (app hub &optional force)
+  "Run APP's `:on-start' callback with HUB when not already started.
+When FORCE is nil, skip disabled apps or apps whose
+`:enabled-predicate' returns nil."
+  (let ((pred (webx-app-enabled-predicate app)))
+    (when (and (not (webx-app-started-p app))
+               (or force
+                   (and (webx-app-enabled-p app)
+                        (or (null pred) (funcall pred)))))
+      (condition-case err
+          (progn
+            (when-let* ((fn (webx-app-on-start app)))
+              (funcall fn hub))
+            (setf (webx-app-started-p app) t))
+        (error
+         (display-warning
+          'webx
+          (format "Failed to start webx app %s: %s"
+                  (webx-app-name app) (error-message-string err))
+          :warning))))))
+
+(defun webx-apps--run-on-stop (app)
+  "Run APP's `:on-stop' callback when APP is currently started."
+  (when (webx-app-started-p app)
+    (condition-case err
+        (when-let* ((fn (webx-app-on-stop app)))
+          (funcall fn))
+      (error
+       (display-warning
+        'webx
+        (format "Failed to stop webx app %s: %s"
+                (webx-app-name app) (error-message-string err))
+        :warning)))
+    (setf (webx-app-started-p app) nil)))
+
+(defun webx-apps--resolve (name-or-app)
+  "Resolve NAME-OR-APP symbol or struct to a registered `webx-app'."
+  (cond
+   ((webx-app-p name-or-app) name-or-app)
+   ((symbolp name-or-app) (webx-apps-get name-or-app))
+   ((stringp name-or-app) (webx-apps-get (intern name-or-app)))))
+
 (defun webx-apps-unregister (name)
-  "Remove app NAME from `webx-apps-registry'."
+  "Stop APP if active and remove app NAME from `webx-apps-registry'."
+  (when-let* ((app (map-elt webx-apps-registry name)))
+    (webx-apps--run-on-stop app))
   (map-delete webx-apps-registry name))
 
 (defun webx-apps-get (name)
@@ -246,8 +309,26 @@ Requires an exact prefix match or a `/' segment boundary so
             (webx-apps-list)))
 
 ;;;###autoload
+(cl-defun webx-apps-load-all (&optional (modules webx-service-modules modules-p))
+  "Load webx app MODULES so they register in `webx-apps-registry'.
+MODULES defaults to `webx-service-modules'.  Reports missing or
+failing modules via `display-warning' instead of silently ignoring them."
+  (interactive)
+  (let ((mods (if modules-p modules webx-service-modules)))
+    (dolist (mod mods)
+      (condition-case err
+          (require mod)
+        (error
+         (display-warning
+          'webx
+          (format "Could not load webx service module %s: %s"
+                  mod (error-message-string err))
+          :warning)))))
+  (mapcar #'webx-app-name (webx-apps-list)))
+
+;;;###autoload
 (cl-defun webx-apps-start (&key host port mode allowed-origins (ws-path "/ws"))
-  "Start the shared `webx-apps' server and return it.
+  "Start the shared `webx-apps' server and active registered apps.
 HOST defaults to `(webx-tailnet-bind-host MODE)'.  PORT defaults
 to `webx-port' (pass 0 for an ephemeral port).  ALLOWED-ORIGINS
 and WS-PATH configure CSRF and WebSocket upgrades."
@@ -269,7 +350,64 @@ and WS-PATH configure CSRF and WebSocket upgrades."
                   :ws-path ws-path
                   :ws-auth-fn ws-auth)))
     (setq webx-apps--server server)
+    (dolist (app (webx-apps-list))
+      (webx-apps--run-on-start app hub))
     server))
+
+;;;###autoload
+(cl-defun webx-apps-start-all (&key (modules webx-service-modules modules-p)
+                                    host port mode allowed-origins (ws-path "/ws"))
+  "Load MODULES and start the shared `webx-apps' server and enabled apps."
+  (interactive)
+  (if modules-p
+      (webx-apps-load-all modules)
+    (when (null (webx-apps-list))
+      (webx-apps-load-all)))
+  (webx-apps-start :host host :port port :mode mode
+                   :allowed-origins allowed-origins :ws-path ws-path))
+
+;;;###autoload
+(cl-defun webx-apps-restart-all (&key (modules webx-service-modules modules-p)
+                                      host port mode allowed-origins (ws-path "/ws"))
+  "Stop and restart the shared `webx-apps' server and registered apps."
+  (interactive)
+  (webx-apps-stop)
+  (if modules-p
+      (webx-apps-start-all :modules modules :host host :port port :mode mode
+                           :allowed-origins allowed-origins :ws-path ws-path)
+    (webx-apps-start-all :host host :port port :mode mode
+                         :allowed-origins allowed-origins :ws-path ws-path)))
+
+;;;###autoload
+(defun webx-apps-start-app (name-or-app)
+  "Enable NAME-OR-APP, ensure the shared server is running, and start it."
+  (interactive
+   (list (intern (completing-read "Start webx app: "
+                                  (mapcar (lambda (app)
+                                            (symbol-name (webx-app-name app)))
+                                          (webx-apps-list))
+                                  nil t))))
+  (let ((app (or (webx-apps--resolve name-or-app)
+                 (user-error "Unknown webx app: %S" name-or-app))))
+    (setf (webx-app-enabled-p app) t)
+    (unless webx-apps--server
+      (webx-apps-start))
+    (webx-apps--run-on-start app (webx-apps-ws-hub) t)
+    app))
+
+;;;###autoload
+(defun webx-apps-stop-app (name-or-app)
+  "Run `:on-stop' for active NAME-OR-APP without stopping the shared server."
+  (interactive
+   (list (intern (completing-read "Stop webx app: "
+                                  (mapcar (lambda (app)
+                                            (symbol-name (webx-app-name app)))
+                                          (webx-apps-list))
+                                  nil t))))
+  (let ((app (or (webx-apps--resolve name-or-app)
+                 (user-error "Unknown webx app: %S" name-or-app))))
+    (webx-apps--run-on-stop app)
+    app))
 
 (defun webx-apps-ws-hub ()
   "Return the active shared `webx-ws-hub' instance, or nil when stopped."
@@ -285,8 +423,10 @@ the shared server is not running."
 
 ;;;###autoload
 (defun webx-apps-stop ()
-  "Stop the shared `webx-apps' server if it is running."
+  "Stop all active registered apps and the shared `webx-apps' server."
   (interactive)
+  (dolist (app (webx-apps-list))
+    (webx-apps--run-on-stop app))
   (when webx-apps--server
     (webx-server-stop webx-apps--server)
     (setq webx-apps--server nil)))
@@ -332,9 +472,11 @@ Starts the shared server if it is not already running."
                     :category 'webx-app
                     :or-nil t)))
       (when choice
-        (unless webx-apps--server
-          (webx-apps-start))
         (let ((app-name (intern choice)))
+          (unless webx-apps--server
+            (webx-apps-start))
+          (when-let* ((app (webx-apps-get app-name)))
+            (webx-apps--run-on-start app (webx-apps-ws-hub) t))
           (webx-apps-open app-name)
           app-name)))))
 

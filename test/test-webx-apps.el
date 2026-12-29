@@ -279,5 +279,38 @@
         (delete-process proc))
       (webx-apps-stop))))
 
+(ert-deftest test-webx-apps-lifecycle-callbacks ()
+  "Run :on-start/:on-stop via webx-apps-start, stop, start-app, and unregister."
+  (let ((webx-apps-registry (make-hash-table :test #'eq))
+        (webx-apps--server nil)
+        (events nil)
+        (allow-b nil))
+    (webx-apps-register
+     'a :prefix "/a"
+     :on-start (lambda (hub) (push (list :start 'a hub) events))
+     :on-stop (lambda () (push (list :stop 'a) events)))
+    (webx-apps-register
+     'b :prefix "/b"
+     :enabled-predicate (lambda () allow-b)
+     :on-start (lambda (_hub) (push (list :start 'b) events))
+     :on-stop (lambda () (push (list :stop 'b) events)))
+    (unwind-protect
+        (let* ((server (webx-apps-start :port 0 :mode 'local-only))
+               (hub (webx-server-ws-hub server)))
+          (should (equal events (list (list :start 'a hub))))
+          (should (webx-app-started-p (webx-apps-get 'a)))
+          (should-not (webx-app-started-p (webx-apps-get 'b)))
+          ;; Explicit start-app overrides enabled-predicate
+          (webx-apps-start-app 'b)
+          (should (webx-app-started-p (webx-apps-get 'b)))
+          ;; Unregistering a started app runs its :on-stop
+          (webx-apps-unregister 'b)
+          (should (equal (car events) (list :stop 'b)))
+          ;; Stopping server stops remaining active apps
+          (webx-apps-stop)
+          (should (equal (car events) (list :stop 'a)))
+          (should-not (webx-app-started-p (webx-apps-get 'a))))
+      (webx-apps-stop))))
+
 (provide 'test-webx-apps)
 ;;; test-webx-apps.el ends here
