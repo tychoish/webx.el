@@ -11,7 +11,9 @@
     "command-menu.eli",
     "presentation.eli",
     "tabs.eli",
-    "popup-menu.eli"
+    "popup-menu.eli",
+    "http.eli",
+    "dom.eli"
   ],
   "outDir": "assets/raw",
   "portableEntries": [],

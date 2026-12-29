@@ -108,5 +108,40 @@
     (should (string-match-p "href=\"/denote\"" card))
     (should (string-match-p "data-webx-chip=\"/target\"" composer))))
 
+(ert-deftest test-webx-css-surface-tokens-and-badges ()
+  "Base stylesheet includes surface tokens, serif font, badges, pills, and full-bleed."
+  (let ((css (webx-css-render (webx-css-base-stylesheet))))
+    (should (string-search "Source Serif 4" webx-css-font-serif))
+    (dolist (token '("--bg-panel:" "--bg-soft:" "--bg-tint:" "--fg-muted:"
+                     "--border-strong:" "--warn:" "--font-serif:"))
+      (should (string-search token css)))
+    (dolist (sel '(".webx-btn--secondary" ".webx-chip[aria-pressed=true]"
+                   ".webx-badge" ".webx-badge[data-state=open]"
+                   ".webx-badge[data-state=ok]" ".webx-badge[data-state=warn]"
+                   ".webx-badge[data-state=error]" ".webx-badge[data-state=closed]"
+                   ".webx-pill" ".webx-main--full-bleed"))
+      (should (string-search sel css))))
+  (cl-letf (((symbol-function 'modus-themes-get-color-value)
+             (lambda (&rest _) "unspecified"))
+            ((symbol-function 'display-warning) #'ignore))
+    (should (equal "#edf0ff" (webx-css-color 'bg-blue-nuanced 'modus-operandi)))
+    (should (equal "#252e4b" (webx-css-color 'bg-blue-nuanced 'modus-vivendi)))
+    (should (equal "#aeb9c9" (webx-css-color 'border-mode-line-active 'modus-operandi)))
+    (should (equal "#54657d" (webx-css-color 'border-mode-line-active 'modus-vivendi)))
+    (should (equal "#8a5300" (webx-css-color 'yellow 'modus-operandi)))
+    (should (equal "#d0bc00" (webx-css-color 'yellow 'modus-vivendi)))))
+
+(ert-deftest test-webx-dom-page-full-bleed ()
+  "Setting :full-bleed adds webx-main--full-bleed to <main>."
+  (let ((html (webx-dom-render
+               (webx-dom-page :title "Full" :body '(p nil "Hi") :full-bleed t)))
+        (nav-html (webx-dom-render
+                   (webx-dom-page :title "Full"
+                                  :body '(p nil "Hi")
+                                  :nav (webx-dom-nav '((:id "a" :label "A")))
+                                  :full-bleed t))))
+    (should (string-search "class=\"webx-main webx-main--full-bleed\"" html))
+    (should (string-search "class=\"webx-main webx-main--has-bottom-nav webx-main--full-bleed\"" nav-html))))
+
 (provide 'test-webx-render)
 ;;; test-webx-render.el ends here

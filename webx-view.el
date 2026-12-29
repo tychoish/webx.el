@@ -232,6 +232,18 @@ HREF sets the brand link target; TITLE sets its tooltip."
                  `((div ((class . "webx-header-controls"))
                         ,@(webx-view--children controls)))))))
 
+(cl-defun webx-view-font-head (&key mono-only)
+  "Return Google Fonts `<link>' dom nodes suitable for `:head-extra'.
+When MONO-ONLY is non-nil, include only Source Code Pro; otherwise
+include both Source Code Pro and Source Serif 4."
+  (let ((href (if mono-only
+                  "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500&display=swap"
+                "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500&family=Source+Serif+4:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap")))
+    `((link ((rel . "preconnect") (href . "https://fonts.googleapis.com")))
+      (link ((rel . "preconnect") (href . "https://fonts.gstatic.com")
+             (crossorigin . "anonymous")))
+      (link ((rel . "stylesheet") (href . ,href))))))
+
 (defun webx-controls-display-stylesheet ()
   "Return shared CSS rules for icons/labels/both header control display modes."
   '(("[data-controls-display=icons] .webx-btn-label"
@@ -277,7 +289,22 @@ readable without JavaScript; client controllers explicitly hide them."
   (append
    (webx-controls-display-stylesheet)
    (webx-syntax-stylesheet)
-   '((".webx-metadata" (display . "grid")
+   '((".webx-brand"
+      (display . "inline-flex") (align-items . "center") (gap . "10px")
+      (text-decoration . "none") (color . "var(--fg-main)")
+      (font-size . "19px") (font-weight . "700"))
+     (".webx-brand:hover" (text-decoration . "none"))
+     (".webx-logo-mark"
+      (display . "grid") (place-items . "center")
+      (width . "30px") (height . "30px") (border-radius . "7px")
+      (background . "var(--fg-main)") (color . "var(--bg-main)")
+      (font-family . "var(--font-serif)") (font-style . "italic")
+      (font-size . "17px") (font-weight . "700") (line-height . "1"))
+     (".webx-wordmark" (letter-spacing . "-0.01em"))
+     (".webx-header-controls"
+      (display . "inline-flex") (align-items . "center")
+      (gap . "8px") (margin-inline-start . "auto"))
+     (".webx-metadata" (display . "grid")
      (grid-template-columns . "minmax(6rem, max-content) minmax(0, 1fr)")
      (gap . ".4rem 1rem") (padding . "1rem")
      (background . "var(--bg-dim)") (border . "1px solid var(--border)"))

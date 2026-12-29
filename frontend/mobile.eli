@@ -22,15 +22,42 @@
           (js-call target :removeAttribute "data-theme")))
       theme))
 
+  (defun installKeyboardInset (win doc)
+    (let* ((targetWin (if win win (js* "window")))
+           (targetDoc (if doc doc (js* "document")))
+           (vv (and targetWin (get targetWin :visualViewport)))
+           (updateInset
+             (lambda ()
+               (when (and vv targetDoc (get targetDoc :documentElement))
+                 (let* ((raw (- (get targetWin :innerHeight)
+                                (+ (get vv :height) (get vv :offsetTop))))
+                        (inset (js-call globalThis.Math :max 0
+                                 (js-call globalThis.Math :round raw))))
+                   (js-call (get (get targetDoc :documentElement) :style)
+                     :setProperty "--webx-kb-inset" (str inset "px")))))))
+      (when vv
+        (js-call vv :addEventListener "resize" updateInset)
+        (js-call vv :addEventListener "scroll" updateInset)
+        (funcall updateInset))
+      (lambda ()
+        (when (and vv (= (js* "typeof vv.removeEventListener") "function"))
+          (js-call vv :removeEventListener "resize" updateInset)
+          (js-call vv :removeEventListener "scroll" updateInset)))))
+
   (defun initMobileShell (options)
     (let* ((opts (if options options (js-object)))
            (doc (if (get opts :document) (get opts :document) (js* "document")))
            (win (if (get opts :window) (get opts :window) (js* "window")))
+           (keepPanelsVisible (not (not (get opts :keepPanelsVisible))))
+           (onActivate (get opts :onActivate))
            (tabs (js-call doc :querySelectorAll "[data-webx-tab]"))
            (panels (js-call doc :querySelectorAll "[data-webx-panel]"))
+           (tabCleanups (js-array))
            (activate nil)
            (toggleDrawer nil)
-           (updateInset nil))
+           (updateInset nil)
+           (destroyInset nil)
+           (destroy nil))
       (setq activate
         (lambda (id)
           (let ((i 0) (j 0))
@@ -40,11 +67,14 @@
                   (js-call tab :setAttribute "aria-current" "page")
                   (js-call tab :removeAttribute "aria-current")))
               (setq i (1+ i)))
-            (while (< j (js-length panels))
-              (let ((panel (aref panels j)))
-                (put panel :hidden
-                  (not (= (js-call panel :getAttribute "data-webx-panel") id))))
-              (setq j (1+ j))))))
+            (unless keepPanelsVisible
+              (while (< j (js-length panels))
+                (let ((panel (aref panels j)))
+                  (put panel :hidden
+                    (not (= (js-call panel :getAttribute "data-webx-panel") id))))
+                (setq j (1+ j))))
+            (when onActivate
+              (funcall onActivate id)))))
       (setq toggleDrawer
         (lambda (drawerId force)
           (let ((el (js-call doc :querySelector (str "[data-webx-drawer=\"" drawerId "\"]"))))
@@ -67,13 +97,22 @@
           (let* ((tab (aref tabs k))
                  (id (js-call tab :getAttribute "data-webx-tab")))
             (when id
-              (js-call tab :addEventListener "click"
-                (lambda () (funcall activate id)))))
+              (let ((handler (lambda () (funcall activate id))))
+                (js-call tab :addEventListener "click" handler)
+                (js-call tabCleanups :push
+                  (lambda ()
+                    (when (= (js* "typeof tab.removeEventListener") "function")
+                      (js-call tab :removeEventListener "click" handler)))))))
           (setq k (1+ k))))
-      (when (get win :visualViewport)
-        (js-call (get win :visualViewport) :addEventListener "resize" updateInset)
-        (js-call (get win :visualViewport) :addEventListener "scroll" updateInset)
-        (funcall updateInset))
-      (js-object :activate activate :toggleDrawer toggleDrawer :updateInset updateInset)))
+      (setq destroyInset (installKeyboardInset win doc))
+      (setq destroy
+        (lambda ()
+          (let ((m 0))
+            (while (< m (js-length tabCleanups))
+              (funcall (aref tabCleanups m))
+              (setq m (1+ m))))
+          (when destroyInset (funcall destroyInset))))
+      (js-object :activate activate :toggleDrawer toggleDrawer
+                 :updateInset updateInset :destroy destroy)))
 
-  (export isMobileViewport selectTabState setTheme initMobileShell))
+  (export isMobileViewport selectTabState setTheme installKeyboardInset initMobileShell))

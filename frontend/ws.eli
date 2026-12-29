@@ -111,4 +111,28 @@
         :getState (lambda () state)
         :getQueueSize (lambda () (js-length queue)))))
 
-  (export computeBackoff createWSClient))
+  (defun wsUrlForLocation (loc path)
+    (let* ((proto (if (= (get loc :protocol) "https:") "wss:" "ws:"))
+           (host (get loc :host))
+           (wsPath (if (and path (not (= path ""))) path "/ws")))
+      (str proto "//" host wsPath)))
+
+  (defun parseWSMessage (raw)
+    (if (js* "raw == null")
+      nil
+      (try
+        (let ((parsed (if (= (js* "typeof raw") "string")
+                        (js-call globalThis.JSON :parse raw)
+                        raw)))
+          (if (and parsed (= (js* "typeof parsed") "object"))
+            parsed
+            nil))
+        (catch _err nil))))
+
+  (defun isControlMessage (msg)
+    (let ((type (and msg (get msg :type))))
+      (or (= type "subscribed")
+          (= type "unsubscribed")
+          (= type "pong"))))
+
+  (export computeBackoff createWSClient wsUrlForLocation parseWSMessage isControlMessage))

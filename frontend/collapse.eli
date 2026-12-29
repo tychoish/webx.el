@@ -91,4 +91,57 @@
         (setq idx (1+ idx)))
       (js-length nodes)))
 
-  (export createCollapseStore bindDisclosures))
+  (defun cycleNextState (current maxBranchDepth)
+    (cond
+      ((<= maxBranchDepth 0)
+       (if (= current "expanded") "collapsed" "expanded"))
+      ((= current "collapsed") "children")
+      ((= current "children") "expanded")
+      ((= current "expanded") "collapsed")
+      (t "expanded")))
+
+  (defun effectiveCycleState (branchEntries isOpenFn)
+    (let ((total (js-length branchEntries))
+          (openCount 0)
+          (totalDepth0 0)
+          (openDepth0 0)
+          (openDeeper 0))
+      (js-call branchEntries :forEach
+        (lambda (entry)
+          (let ((open (not (not (funcall isOpenFn (get entry :id) (get entry :depth))))))
+            (when open (setq openCount (1+ openCount)))
+            (if (= (get entry :depth) 0)
+              (progn
+                (setq totalDepth0 (1+ totalDepth0))
+                (when open (setq openDepth0 (1+ openDepth0))))
+              (when open (setq openDeeper (1+ openDeeper)))))))
+      (cond
+        ((= total 0) "collapsed")
+        ((= openCount 0) "collapsed")
+        ((= openCount total) "expanded")
+        ((and (= openDepth0 totalDepth0) (= openDeeper 0)) "children")
+        (t "mixed"))))
+
+  (defun cycleStateMeta (cycleState maxBranchDepth)
+    (let ((next (cycleNextState cycleState maxBranchDepth)))
+      (cond
+        ((= cycleState "collapsed")
+         (js-object :icon "+" :label "Folded" :next next
+                    :aria "Cycle tree visibility: currently folded"
+                    :title (if (<= maxBranchDepth 0)
+                             "Expand all branches"
+                             "Cycle tree: Folded -> Level 1 -> Expanded")))
+        ((= cycleState "children")
+         (js-object :icon "≡" :label "Level 1" :next next
+                    :aria "Cycle tree visibility: showing direct children"
+                    :title "Cycle tree: Level 1 -> Expanded -> Folded"))
+        ((= cycleState "expanded")
+         (js-object :icon "−" :label "Expanded" :next next
+                    :aria "Cycle tree visibility: all expanded"
+                    :title "Collapse all branches"))
+        (t
+         (js-object :icon "±" :label "Mixed" :next next
+                    :aria "Cycle tree visibility: mixed state"
+                    :title "Expand all branches")))))
+
+  (export createCollapseStore bindDisclosures cycleNextState effectiveCycleState cycleStateMeta))

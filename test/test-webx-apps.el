@@ -228,5 +228,56 @@
         (delete-process proc))
       (webx-apps-stop))))
 
+(ert-deftest test-webx-apps-hub-accessor-and-broadcast ()
+  "Return nil/0 when stopped and broadcast to subscribed clients when running."
+  (let ((webx-apps-registry (make-hash-table :test #'eq))
+        (webx-apps--server nil)
+        (proc nil)
+        (buf ""))
+    (should-not (webx-apps-ws-hub))
+    (should (= 0 (webx-apps-broadcast "news" '(:type "update"))))
+    (unwind-protect
+        (let* ((server (webx-apps-start :port 0 :mode 'local-only))
+               (port (webx-server-port server)))
+          (should (webx-ws-hub-p (webx-apps-ws-hub)))
+          (should (eq (webx-server-ws-hub server) (webx-apps-ws-hub)))
+          (should (= 0 (webx-apps-broadcast "empty" '(:type "noop"))))
+          (setq proc (make-network-process
+                      :name "test-webx-apps-broadcast-ws"
+                      :host "127.0.0.1"
+                      :service port
+                      :coding 'binary
+                      :filter (lambda (_p s)
+                                (setq buf (concat buf (encode-coding-string s 'no-conversion))))))
+          (process-send-string
+           proc
+           (format "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                   port))
+          (let ((deadline (+ (float-time) 2.0)))
+            (while (and (not (string-match-p "\r\n\r\n" buf))
+                        (< (float-time) deadline))
+              (accept-process-output proc 0.05)))
+          (should (string-match-p "HTTP/1.1 101 " buf))
+          (setq buf "")
+          (process-send-string
+           proc
+           (test-webx-apps--mask-frame "{\"type\":\"subscribe\",\"topic\":\"news\"}"))
+          (let ((deadline (+ (float-time) 2.0)))
+            (while (and (not (string-match-p "subscribed" buf))
+                        (< (float-time) deadline))
+              (accept-process-output proc 0.05)))
+          (should (string-match-p "subscribed" buf))
+          (setq buf "")
+          (should (= 1 (webx-apps-broadcast "news" '(:type "ping" :msg "hello"))))
+          (let ((deadline (+ (float-time) 2.0)))
+            (while (and (not (string-match-p "hello" buf))
+                        (< (float-time) deadline))
+              (accept-process-output proc 0.05)))
+          (should (string-match-p "hello" buf))
+          (should (= 0 (webx-apps-broadcast "other" '(:type "skip")))))
+      (when (and proc (process-live-p proc))
+        (delete-process proc))
+      (webx-apps-stop))))
+
 (provide 'test-webx-apps)
 ;;; test-webx-apps.el ends here

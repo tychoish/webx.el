@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   initMobileShell,
+  installKeyboardInset,
   isMobileViewport,
   selectTabState,
   setTheme,
@@ -30,8 +31,12 @@ function makeEl(attrs = {}) {
     addEventListener(ev, fn) {
       (listeners[ev] ||= []).push(fn);
     },
+    removeEventListener(ev, fn) {
+      if (!listeners[ev]) return;
+      listeners[ev] = listeners[ev].filter((h) => h !== fn);
+    },
     click() {
-      for (const fn of listeners.click || []) fn();
+      for (const fn of [...(listeners.click || [])]) fn();
     },
   };
 }
@@ -94,5 +99,88 @@ describe("webx.mobile", () => {
     expect(drawer.getAttribute("data-open")).toBe("true");
     expect(api.toggleDrawer("nav", false)).toBe(false);
     expect(drawer.getAttribute("data-open")).toBe("false");
+  });
+
+  test("installKeyboardInset updates CSS var and removes listeners on destroy", () => {
+    const docEl = makeEl();
+    const doc = { documentElement: docEl };
+    const vvListeners = {};
+    const vv = {
+      height: 600,
+      offsetTop: 0,
+      addEventListener(ev, fn) {
+        (vvListeners[ev] ||= []).push(fn);
+      },
+      removeEventListener(ev, fn) {
+        vvListeners[ev] = (vvListeners[ev] || []).filter((h) => h !== fn);
+      },
+    };
+    const win = { innerHeight: 800, visualViewport: vv };
+
+    const destroy = installKeyboardInset(win, doc);
+    expect(docEl.style._props["--webx-kb-inset"]).toBe("200px");
+    expect(vvListeners.resize.length).toBe(1);
+    expect(vvListeners.scroll.length).toBe(1);
+
+    vv.height = 500;
+    vv.offsetTop = 50;
+    vvListeners.resize[0]();
+    expect(docEl.style._props["--webx-kb-inset"]).toBe("250px");
+
+    destroy();
+    expect(vvListeners.resize.length).toBe(0);
+    expect(vvListeners.scroll.length).toBe(0);
+  });
+
+  test("initMobileShell supports keepPanelsVisible, onActivate, and destroy", () => {
+    const tabA = makeEl({ "data-webx-tab": "a" });
+    const tabB = makeEl({ "data-webx-tab": "b" });
+    const panelA = makeEl({ "data-webx-panel": "a" });
+    const panelB = makeEl({ "data-webx-panel": "b" });
+    const docEl = makeEl();
+    const vvListeners = {};
+    const vv = {
+      height: 800,
+      offsetTop: 0,
+      addEventListener(ev, fn) {
+        (vvListeners[ev] ||= []).push(fn);
+      },
+      removeEventListener(ev, fn) {
+        vvListeners[ev] = (vvListeners[ev] || []).filter((h) => h !== fn);
+      },
+    };
+    const doc = {
+      documentElement: docEl,
+      querySelectorAll(sel) {
+        if (sel === "[data-webx-tab]") return [tabA, tabB];
+        if (sel === "[data-webx-panel]") return [panelA, panelB];
+        return [];
+      },
+      querySelector() {
+        return null;
+      },
+    };
+    const win = { innerHeight: 800, visualViewport: vv };
+    const activated = [];
+
+    const api = initMobileShell({
+      document: doc,
+      window: win,
+      keepPanelsVisible: true,
+      onActivate(id) {
+        activated.push(id);
+      },
+    });
+
+    tabB.click();
+    expect(panelA.hidden).toBe(false);
+    expect(panelB.hidden).toBe(false);
+    expect(activated).toEqual(["b"]);
+
+    api.destroy();
+    tabA.click();
+    expect(activated).toEqual(["b"]);
+    expect(vvListeners.resize.length).toBe(0);
+    expect(vvListeners.scroll.length).toBe(0);
   });
 });

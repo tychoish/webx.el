@@ -1,0 +1,41 @@
+(module webx.http
+  (defun fetchJson (url options)
+    (let ((opts (or options (js-object))))
+      (js-call (js-call (js* "globalThis") :fetch url opts)
+        :then
+        (lambda (resp)
+          (let ((ok (get resp :ok))
+                (status (get resp :status))
+                (bodyPromise
+                  (if (= (js* "typeof resp.text") "function")
+                    (js-call (js-call resp :text)
+                      :then (lambda (raw)
+                              (if (or (not raw) (= raw ""))
+                                nil
+                                (try (js-call globalThis.JSON :parse raw)
+                                  (catch _err nil)))))
+                    (js-call (js-call resp :json)
+                      :catch (lambda (_err) nil)))))
+            (js-call bodyPromise
+              :then (lambda (data)
+                      (if ok
+                        data
+                        (let ((msg (or (and data (or (get data :error) (get data :message)))
+                                       (str "HTTP " status))))
+                          (throw (new globalThis.Error msg)))))))))))
+
+  (defun postJson (url payload options)
+    (let* ((base (or options (js-object)))
+           (headers (js-call globalThis.Object :assign
+                      (js-object "Content-Type" "application/json")
+                      (or (get base :headers) (js-object))))
+           (opts (js-call globalThis.Object :assign
+                   (js-object)
+                   base
+                   (js-object
+                     :method "POST"
+                     :headers headers
+                     :body (js-call globalThis.JSON :stringify payload)))))
+      (fetchJson url opts)))
+
+  (export fetchJson postJson))

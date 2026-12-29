@@ -50,6 +50,10 @@
   "'Source Code Pro',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace"
   "Default monospace font stack for webx pages.")
 
+(defconst webx-css-font-serif
+  "'Source Serif 4',Georgia,'Times New Roman',serif"
+  "Default serif font stack for webx pages.")
+
 (defconst webx-css--fallback-palettes
   '((modus-operandi
      (bg-main . "#ffffff")
@@ -57,12 +61,15 @@
      (bg-dim . "#f2f2f2")
      (fg-dim . "#595959")
      (bg-inactive . "#e0e0e0")
+     (bg-blue-nuanced . "#edf0ff")
      (border . "#9f9f9f")
+     (border-mode-line-active . "#aeb9c9")
      (fg-link . "#3548cf")
      (blue-warmer . "#3548cf")
      (blue-intense . "#0000ff")
      (red-warmer . "#9d1f1f")
      (green-warmer . "#006800")
+     (yellow . "#8a5300")
      (magenta . "#721045")
      (magenta-cooler . "#531ab6"))
     (modus-vivendi
@@ -71,12 +78,15 @@
      (bg-dim . "#1e1e1e")
      (fg-dim . "#989898")
      (bg-inactive . "#303030")
+     (bg-blue-nuanced . "#252e4b")
      (border . "#646464")
+     (border-mode-line-active . "#54657d")
      (fg-link . "#79a8ff")
      (blue-warmer . "#79a8ff")
      (blue-intense . "#338fff")
      (red-warmer . "#ff7f86")
      (green-warmer . "#44bc44")
+     (yellow . "#d0bc00")
      (magenta . "#feacd0")
      (magenta-cooler . "#b6a0ff")))
   "Static fallback hex colors for core Modus palette tokens.")
@@ -139,16 +149,22 @@ begins with \"@\" (such as \"@media (prefers-color-scheme: dark)\")."
   `(("--bg-main" . ,(webx-css-color 'bg-main theme))
     ("--fg-main" . ,(webx-css-color 'fg-main theme))
     ("--bg-dim" . ,(webx-css-color 'bg-dim theme))
+    ("--bg-panel" . ,(webx-css-color 'bg-dim theme))
+    ("--bg-soft" . ,(webx-css-color 'bg-inactive theme))
+    ("--bg-tint" . ,(webx-css-color 'bg-blue-nuanced theme))
     ("--fg-dim" . ,(webx-css-color 'fg-dim theme))
+    ("--fg-muted" . ,(webx-css-color 'fg-dim theme))
     ("--bg-inactive" . ,(webx-css-color 'bg-inactive theme))
     ("--border" . ,(webx-css-color 'border theme))
+    ("--border-strong" . ,(webx-css-color 'border-mode-line-active theme))
     ("--fg-link" . ,(webx-css-color 'fg-link theme))
     ("--accent" . ,(webx-css-color 'blue-warmer theme))
     ("--accent-strong" . ,(webx-css-color 'blue-intense theme))
     ("--bg-button" . ,(webx-css-color 'blue-warmer theme))
     ("--fg-button" . ,(webx-css-color 'bg-main theme))
     ("--danger" . ,(webx-css-color 'red-warmer theme))
-    ("--success" . ,(webx-css-color 'green-warmer theme))))
+    ("--success" . ,(webx-css-color 'green-warmer theme))
+    ("--warn" . ,(webx-css-color 'yellow theme))))
 
 (defun webx-css-theme-rules (&optional light-theme dark-theme)
   "Return `:root' variable rules for LIGHT-THEME and DARK-THEME.
@@ -163,6 +179,7 @@ prefers-color-scheme dark overrides from DARK-THEME (default
        ,@light-vars
        ("--font-sans" . ,webx-css-font-sans)
        ("--font-mono" . ,webx-css-font-mono)
+       ("--font-serif" . ,webx-css-font-serif)
        ("--tap-min" . "44px")
        ("--nav-height" . "56px")
        ("--radius" . "8px")
@@ -236,6 +253,10 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (max-width . "1120px")
       (margin . "0 auto")
       (padding . "16px"))
+     (".webx-main--full-bleed"
+      (max-width . "none")
+      (padding . "0")
+      (margin . "0"))
      (".webx-grid"
       (display . "grid")
       (grid-template-columns . "repeat(auto-fit,minmax(280px,1fr))")
@@ -260,6 +281,55 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (cursor . "pointer")
       (text-decoration . "none"))
      (".webx-btn:hover" (background . "var(--accent-strong)") (text-decoration . "none"))
+     (".webx-btn--secondary"
+      (background . "var(--bg-main)")
+      (color . "var(--fg-main)")
+      (border-color . "var(--border)"))
+     (".webx-btn--secondary:hover"
+      (background . "var(--bg-soft)")
+      (border-color . "var(--border-strong)"))
+     (".webx-badge"
+      (display . "inline-flex")
+      (align-items . "center")
+      (gap . "4px")
+      (padding . "2px 8px")
+      (border-radius . "999px")
+      (border . "1px solid var(--border)")
+      (background . "var(--bg-soft)")
+      (color . "var(--fg-muted)")
+      (font-size . "0.75rem")
+      (font-weight . "600")
+      (line-height . "1.3")
+      (white-space . "nowrap"))
+     (".webx-badge[data-state=open]"
+      (border-color . "var(--accent)")
+      (color . "var(--accent)")
+      (background . "var(--bg-tint)"))
+     (".webx-badge[data-state=ok]"
+      (border-color . "var(--success)")
+      (color . "var(--success)"))
+     (".webx-badge[data-state=warn]"
+      (border-color . "var(--warn)")
+      (color . "var(--warn)"))
+     (".webx-badge[data-state=error]"
+      (border-color . "var(--danger)")
+      (color . "var(--danger)"))
+     (".webx-badge[data-state=closed]"
+      (border-color . "var(--border)")
+      (color . "var(--fg-muted)")
+      (background . "var(--bg-soft)"))
+     (".webx-pill"
+      (display . "inline-flex")
+      (align-items . "center")
+      (gap . "4px")
+      (padding . "2px 10px")
+      (border-radius . "999px")
+      (border . "1px solid var(--border)")
+      (background . "var(--bg-panel)")
+      (color . "var(--fg-main)")
+      (font-size . "0.8rem")
+      (line-height . "1.3")
+      (white-space . "nowrap"))
      (".webx-nav"
       (display . "flex")
       (align-items . "stretch")
@@ -348,6 +418,11 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (color . "var(--fg-main)")
       (white-space . "nowrap")
       (cursor . "pointer"))
+     (".webx-chip[aria-pressed=true]"
+      (background . "var(--bg-tint)")
+      (border-color . "var(--accent)")
+      (color . "var(--accent)")
+      (font-weight . "600"))
      (".webx-footer"
       (padding . "12px 16px")
       (border-top . "1px solid var(--border)")

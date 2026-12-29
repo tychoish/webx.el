@@ -67,7 +67,11 @@
                        :session activeSession
                        :prefix prefix)))
         :buildSwitchFrame (lambda (sessionId)
-          (js-object :type "shell:switch" :session sessionId)))))
+          (js-object :type "shell:switch" :session sessionId))
+        :buildCreateFrame (lambda (title)
+          (js-object :type "shell:create" :title title))
+        :buildSessionsFrame (lambda ()
+          (js-object :type "shell:sessions")))))
 
   (defun mountShell (formEl transcriptEl wsClient state)
     (let ((inputEl (js-call formEl :querySelector "input, textarea")))
@@ -103,6 +107,10 @@
             (let ((row (js-call (js* "document") :createElement "div")))
               (put row :className (str "webx-shell-line webx-shell-" (or (get entry :kind) "output")))
               (put row :textContent (or (get entry :text) ""))
-              (js-call transcriptEl :appendChild row)))))))
+              (js-call transcriptEl :appendChild row)
+              (put transcriptEl :scrollTop (get transcriptEl :scrollHeight)))))
+        :clearTranscript (lambda ()
+          (when transcriptEl
+            (put transcriptEl :textContent ""))))))
 
   (export detectSlashPrefix createShellState mountShell))

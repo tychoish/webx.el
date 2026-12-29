@@ -45,6 +45,10 @@
   "Adapter-backed shell registry bound to a `webx-ws-hub'."
   (name "default" :documentation "Shell controller name.")
   (hub nil :documentation "Optional `webx-ws-hub' for broadcasts.")
+  (prev-on-message nil
+                   :documentation "Hub `on-message' displaced by `webx-shell-attach-hub'.")
+  (hub-wrapper nil
+               :documentation "Wrapper lambda installed by `webx-shell-attach-hub'.")
   (sessions (make-hash-table :test #'equal)
             :documentation "Map from session ID string to `webx-shell-session'.")
   (active-session-id nil :documentation "Default active session ID.")
@@ -76,12 +80,17 @@ ON-CREATE customize session behavior."
   (concat "shell:" session-id))
 
 (defun webx-shell--session-summary (session)
-  "Serialize SESSION to a JSON-encodable plist."
-  (list :id (webx-shell-session-id session)
-        :title (webx-shell-session-title session)
-        :prompt (webx-shell-session-prompt session)
-        :status (webx-shell-session-status session)
-        :count (length (webx-shell-session-transcript session))))
+  "Serialize SESSION to a JSON-encodable plist.
+Includes `:meta' when SESSION carries adapter metadata."
+  (let ((base (list :id (webx-shell-session-id session)
+                    :title (webx-shell-session-title session)
+                    :prompt (webx-shell-session-prompt session)
+                    :status (webx-shell-session-status session)
+                    :count (length (webx-shell-session-transcript session))))
+        (meta (webx-shell-session-meta session)))
+    (if meta
+        (append base (list :meta meta))
+      base)))
 
 (cl-defun webx-shell-create-session (shell &key id title (prompt "> ") meta)
   "Create a new session in SHELL and return it.
@@ -273,15 +282,53 @@ the frame type was handled."
        t)
       (_ nil))))
 
+(defun webx-shell-broadcast (shell session-id payload)
+  "Broadcast PAYLOAD on SESSION-ID's topic when SHELL has a hub.
+Returns the number of clients reached, or 0 when detached."
+  (if-let* ((hub (webx-shell-hub shell)))
+      (webx-ws-broadcast hub (webx-shell-topic session-id) payload)
+    0))
+
+(defun webx-shell-clear-session (shell session-id)
+  "Clear SESSION-ID's transcript in SHELL and broadcast `shell:cleared'.
+Signals `user-error' if SESSION-ID is unknown.  Returns SESSION."
+  (let ((session (webx-shell-get-session shell session-id)))
+    (unless session
+      (user-error "Unknown shell session: %s" session-id))
+    (setf (webx-shell-session-transcript session) nil)
+    (webx-shell-broadcast shell session-id
+                          (list :type "shell:cleared" :session session-id))
+    session))
+
 (defun webx-shell-attach-hub (shell hub)
-  "Attach SHELL to WebSocket HUB, chaining any existing `on-message'."
-  (let ((previous (webx-ws-hub-on-message hub)))
+  "Attach SHELL to WebSocket HUB, chaining any existing `on-message'.
+Tracks the previous `on-message' and installed wrapper so
+`webx-shell-detach-hub' can restore the hub cleanly."
+  (when (webx-shell-hub shell)
+    (webx-shell-detach-hub shell))
+  (let* ((previous (webx-ws-hub-on-message hub))
+         (wrapper (lambda (client text h)
+                    (unless (webx-shell-handle-message shell client text h)
+                      (when previous
+                        (funcall previous client text h))))))
     (setf (webx-shell-hub shell) hub)
-    (setf (webx-ws-hub-on-message hub)
-          (lambda (client text h)
-            (unless (webx-shell-handle-message shell client text h)
-              (when previous
-                (funcall previous client text h))))))
+    (setf (webx-shell-prev-on-message shell) previous)
+    (setf (webx-shell-hub-wrapper shell) wrapper)
+    (setf (webx-ws-hub-on-message hub) wrapper))
+  shell)
+
+(defun webx-shell-detach-hub (shell)
+  "Detach SHELL from its attached WebSocket hub.
+Restores the previous `on-message' handler if SHELL's wrapper is
+still installed, clears hub tracking slots, and returns SHELL."
+  (let ((hub (webx-shell-hub shell))
+        (previous (webx-shell-prev-on-message shell))
+        (wrapper (webx-shell-hub-wrapper shell)))
+    (when (and hub wrapper (eq (webx-ws-hub-on-message hub) wrapper))
+      (setf (webx-ws-hub-on-message hub) previous))
+    (setf (webx-shell-hub shell) nil)
+    (setf (webx-shell-prev-on-message shell) nil)
+    (setf (webx-shell-hub-wrapper shell) nil))
   shell)
 
 (provide 'webx-shell)

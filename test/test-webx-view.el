@@ -141,5 +141,24 @@
     (should (string-search "[data-controls-display=icons] .webx-btn-label" controls-css))
     (should-not (string-search ".denote-btn-label" controls-css))))
 
+(ert-deftest webx-view-stylesheet-includes-brand-and-header-controls ()
+  (let ((css (webx-css-render (webx-view-stylesheet))))
+    (dolist (sel '(".webx-brand" ".webx-logo-mark" ".webx-wordmark"
+                   ".webx-header-controls"))
+      (should (string-search sel css)))
+    (should (string-search "var(--font-serif)" css))))
+
+(ert-deftest webx-view-font-head-default-and-mono-only ()
+  (let* ((both (webx-view-font-head))
+         (mono (webx-view-font-head :mono-only t))
+         (both-html (mapconcat #'webx-dom-render both ""))
+         (mono-html (mapconcat #'webx-dom-render mono "")))
+    (should (= 3 (length both)))
+    (should (= 3 (length mono)))
+    (should (string-search "Source+Code+Pro" both-html))
+    (should (string-search "Source+Serif+4" both-html))
+    (should (string-search "Source+Code+Pro" mono-html))
+    (should-not (string-search "Source+Serif+4" mono-html))))
+
 (provide 'test-webx-view)
 ;;; test-webx-view.el ends here

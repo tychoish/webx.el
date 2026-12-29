@@ -41,7 +41,7 @@
       `(script ,attrs ,(or inline "")))))
 
 (cl-defun webx-dom-page (&key title body styles extra-css scripts head-extra
-                              header nav footer body-attrs
+                              header nav footer body-attrs full-bleed
                               (include-base-css t) (lang "en"))
   "Build an HTML5 page `dom' node with mobile viewport defaults.
 TITLE sets `<title>'.  BODY is a `dom' node or list of nodes placed
@@ -50,7 +50,8 @@ EXTRA-CSS is a raw CSS string appended after them.  SCRIPTS is a list
 of module URL strings or plists accepted by `webx-dom--script-node'.
 HEAD-EXTRA is appended inside `<head>'.  HEADER, NAV, and FOOTER are
 optional `dom' nodes.  BODY-ATTRS is an alist of attributes for
-`<body>'.  When INCLUDE-BASE-CSS is non-nil (default), prepend
+`<body>'.  When FULL-BLEED is non-nil, add `webx-main--full-bleed' to
+`<main>'.  When INCLUDE-BASE-CSS is non-nil (default), prepend
 `webx-css-base-stylesheet'.  LANG sets `<html lang=...>'."
   (let* ((rules (append (when include-base-css (webx-css-base-stylesheet))
                         (apply #'append styles)))
@@ -58,7 +59,13 @@ optional `dom' nodes.  BODY-ATTRS is an alist of attributes for
          (body-nodes (if (and (consp body) (symbolp (car body)))
                          (list body)
                        body))
-         (main-class (if nav "webx-main webx-main--has-bottom-nav" "webx-main")))
+         (main-class (mapconcat
+                      #'identity
+                      (delq nil
+                            (list "webx-main"
+                                  (when nav "webx-main--has-bottom-nav")
+                                  (when full-bleed "webx-main--full-bleed")))
+                      " ")))
     `(html ((lang . ,lang))
            (head nil
                  (meta ((charset . "utf-8")))

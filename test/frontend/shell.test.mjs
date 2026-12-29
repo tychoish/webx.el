@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createShellState, detectSlashPrefix } from "../../assets/dist/shell.mjs";
+import { createShellState, detectSlashPrefix, mountShell } from "../../assets/dist/shell.mjs";
 
 describe("webx.shell", () => {
   test("detectSlashPrefix matches active command tokens only", () => {
@@ -39,8 +39,57 @@ describe("webx.shell", () => {
       type: "shell:switch",
       session: "s2",
     });
+    expect(state.buildCreateFrame("Inbox")).toEqual({
+      type: "shell:create",
+      title: "Inbox",
+    });
+    expect(state.buildSessionsFrame()).toEqual({
+      type: "shell:sessions",
+    });
 
     state.replaceTranscript([]);
     expect(state.getTranscript()).toEqual([]);
+  });
+
+  test("mountShell auto-scrolls renderEntry and clears transcript", () => {
+    const origDoc = globalThis.document;
+    const rows = [];
+    const transcriptEl = {
+      textContent: "old",
+      scrollTop: 0,
+      scrollHeight: 0,
+      appendChild(node) {
+        rows.push(node);
+        this.scrollHeight = rows.length * 24;
+      },
+    };
+    const formEl = {
+      querySelector() {
+        return null;
+      },
+      addEventListener() {},
+    };
+    const wsClient = { send() {} };
+    const state = createShellState("s1");
+
+    globalThis.document = {
+      createElement(tag) {
+        return { tagName: tag, className: "", textContent: "" };
+      },
+    };
+    try {
+      const api = mountShell(formEl, transcriptEl, wsClient, state);
+      api.renderEntry({ kind: "output", text: "first" });
+      api.renderEntry({ kind: "error", text: "oops" });
+      expect(rows.length).toBe(2);
+      expect(rows[0].className).toBe("webx-shell-line webx-shell-output");
+      expect(rows[1].className).toBe("webx-shell-line webx-shell-error");
+      expect(transcriptEl.scrollTop).toBe(48);
+
+      api.clearTranscript();
+      expect(transcriptEl.textContent).toBe("");
+    } finally {
+      globalThis.document = origDoc;
+    }
   });
 });

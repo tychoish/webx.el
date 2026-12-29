@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { computeBackoff, createWSClient } from "../../assets/dist/ws.mjs";
+import {
+  computeBackoff,
+  createWSClient,
+  isControlMessage,
+  parseWSMessage,
+  wsUrlForLocation,
+} from "../../assets/dist/ws.mjs";
 
 function makeFakeSocket() {
   const sent = [];
@@ -81,5 +87,26 @@ describe("webx.ws", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(sockets.length).toBe(2);
     expect(states).toContain("open");
+  });
+
+  test("wsUrlForLocation, parseWSMessage, and isControlMessage helpers", () => {
+    expect(wsUrlForLocation({ protocol: "http:", host: "127.0.0.1:8080" })).toBe(
+      "ws://127.0.0.1:8080/ws",
+    );
+    expect(
+      wsUrlForLocation({ protocol: "https:", host: "box.ts.net" }, "/custom/ws"),
+    ).toBe("wss://box.ts.net/custom/ws");
+
+    expect(parseWSMessage('{"type":"pong"}')).toEqual({ type: "pong" });
+    expect(parseWSMessage({ type: "ok" })).toEqual({ type: "ok" });
+    expect(parseWSMessage("{bad json")).toBeNull();
+    expect(parseWSMessage("42")).toBeNull();
+    expect(parseWSMessage(null)).toBeNull();
+
+    expect(isControlMessage({ type: "subscribed" })).toBe(true);
+    expect(isControlMessage({ type: "unsubscribed" })).toBe(true);
+    expect(isControlMessage({ type: "pong" })).toBe(true);
+    expect(isControlMessage({ type: "shell:output" })).toBe(false);
+    expect(isControlMessage(null)).toBe(false);
   });
 });

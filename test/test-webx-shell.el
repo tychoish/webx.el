@@ -86,5 +86,87 @@
       (should (equal "shell:sessions" (plist-get (car sent) :type)))
       (should-not (webx-shell-handle-message shell client "{\"type\":\"other\"}" hub)))))
 
+(ert-deftest test-webx-shell-attach-detach-hub ()
+  "Attach chains previous on-message and detach restores it cleanly."
+  (let* ((prev-calls nil)
+         (prev (lambda (_c text _h) (push text prev-calls) t))
+         (hub (webx-ws-hub-create :on-message prev))
+         (shell (webx-shell-create)))
+    (webx-shell-create-session shell :id "s1" :title "One")
+    (should (eq shell (webx-shell-attach-hub shell hub)))
+    (should (eq hub (webx-shell-hub shell)))
+    (should (eq prev (webx-shell-prev-on-message shell)))
+    (should (functionp (webx-shell-hub-wrapper shell)))
+    (should-not (eq prev (webx-ws-hub-on-message hub)))
+    ;; Non-shell messages still chain to previous handler.
+    (should (funcall (webx-ws-hub-on-message hub) nil "{\"type\":\"custom\"}" hub))
+    (should (equal '("{\"type\":\"custom\"}") prev-calls))
+    ;; Detach restores previous handler and clears slots.
+    (should (eq shell (webx-shell-detach-hub shell)))
+    (should (eq prev (webx-ws-hub-on-message hub)))
+    (should-not (webx-shell-hub shell))
+    (should-not (webx-shell-prev-on-message shell))
+    (should-not (webx-shell-hub-wrapper shell))
+    ;; External replacement is preserved on detach.
+    (let ((other (lambda (_c _t _h) 'other)))
+      (webx-shell-attach-hub shell hub)
+      (setf (webx-ws-hub-on-message hub) other)
+      (webx-shell-detach-hub shell)
+      (should (eq other (webx-ws-hub-on-message hub)))
+      (should-not (webx-shell-hub shell)))))
+
+(ert-deftest test-webx-shell-broadcast-and-clear-session ()
+  "Broadcast on session topic and clear transcript with shell:cleared."
+  (let* ((broadcasts nil)
+         (hub (webx-ws-hub-create))
+         (shell (webx-shell-create)))
+    (webx-shell-create-session shell :id "s1" :title "One")
+    (should (= 0 (webx-shell-broadcast shell "s1" '(:type "x"))))
+    (webx-shell-attach-hub shell hub)
+    (cl-letf (((symbol-function 'webx-ws-broadcast)
+               (lambda (_h topic payload)
+                 (push (cons topic payload) broadcasts)
+                 1)))
+      (webx-shell-append-output shell "s1" "line 1")
+      (should (= 1 (length (webx-shell-session-transcript
+                            (webx-shell-get-session shell "s1")))))
+      (should (= 1 (webx-shell-broadcast shell "s1" '(:type "custom" :v 2))))
+      (should (equal "shell:s1" (caar broadcasts)))
+      (should (equal '(:type "custom" :v 2) (cdar broadcasts)))
+      (webx-shell-clear-session shell "s1")
+      (should-not (webx-shell-session-transcript
+                   (webx-shell-get-session shell "s1")))
+      (should (equal "shell:s1" (caar broadcasts)))
+      (should (equal '(:type "shell:cleared" :session "s1") (cdar broadcasts)))
+      (should-error (webx-shell-clear-session shell "nope") :type 'user-error))))
+
+(ert-deftest test-webx-shell-summary-preserves-meta ()
+  "Session summary and shell:switch retain adapter metadata plist."
+  (let* ((sent nil)
+         (hub (webx-ws-hub-create))
+         (client (webx-ws-client--create :id "c1" :process nil))
+         (shell (webx-shell-create :hub hub)))
+    (webx-shell-create-session
+     shell
+     :id "cap"
+     :title "Capture"
+     :meta '(:file "inbox.org" :headline "Tasks" :template "todo"))
+    (webx-shell-create-session shell :id "plain" :title "Plain")
+    (should-not (plist-member (webx-shell--session-summary
+                               (webx-shell-get-session shell "plain"))
+                              :meta))
+    (cl-letf (((symbol-function 'webx-ws-send)
+               (lambda (_h _c payload) (push payload sent) t)))
+      (should (webx-shell-handle-message
+               shell client
+               (json-serialize '(:type "shell:switch" :session "cap")) hub))
+      (let* ((msg (car sent))
+             (summary (plist-get msg :session))
+             (meta (plist-get summary :meta)))
+        (should (equal "shell:switched" (plist-get msg :type)))
+        (should (equal "inbox.org" (plist-get meta :file)))
+        (should (equal "Tasks" (plist-get meta :headline)))
+        (should (equal "todo" (plist-get meta :template)))))))
+
 (provide 'test-webx-shell)
 ;;; test-webx-shell.el ends here

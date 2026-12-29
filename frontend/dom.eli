@@ -1,0 +1,46 @@
+(module webx.dom
+  (defun el (doc tag className text)
+    (let ((node (js-call doc :createElement tag)))
+      (when className (put node :className className))
+      (when (js* "text != null") (put node :textContent text))
+      node))
+
+  (defun element (doc tag text)
+    (let ((node (js-call doc :createElement tag)))
+      (when (js* "text != null") (put node :textContent text))
+      node))
+
+  (defun bindToggleGroup (buttons attr onChange options)
+    (let* ((list (or buttons (js-array)))
+           (opts (or options (js-object)))
+           (useChecked (not (not (get opts :ariaChecked))))
+           (cleanups (js-array))
+           (idx 0))
+      (while (< idx (js-length list))
+        (let* ((btn (aref list idx))
+               (handler
+                 (lambda ()
+                   (let ((value (js-call btn :getAttribute attr))
+                         (j 0))
+                     (while (< j (js-length list))
+                       (let* ((other (aref list j))
+                              (active (if (= other btn) "true" "false")))
+                         (js-call other :setAttribute "aria-pressed" active)
+                         (when useChecked
+                           (js-call other :setAttribute "aria-checked" active)))
+                       (setq j (1+ j)))
+                     (when onChange
+                       (funcall onChange value btn))))))
+          (js-call btn :addEventListener "click" handler)
+          (js-call cleanups :push
+            (lambda ()
+              (when (= (js* "typeof btn.removeEventListener") "function")
+                (js-call btn :removeEventListener "click" handler)))))
+        (setq idx (1+ idx)))
+      (lambda ()
+        (let ((k 0))
+          (while (< k (js-length cleanups))
+            (funcall (aref cleanups k))
+            (setq k (1+ k)))))))
+
+  (export el element bindToggleGroup))
