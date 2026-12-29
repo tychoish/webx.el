@@ -31,6 +31,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'url-util)
+(require 'uuidgen)
 (require 'web-server)
 (require 'webx)
 
@@ -53,33 +54,11 @@ Plist keys: `:request-id', `:method', `:path', `:prefix', `:route',
 `:status', `:outcome', `:duration-ms', and optional `:route-name',
 `:user', and `:error'.")
 
-(defun webx-server--random-bytes (count)
-  "Return a unibyte string of COUNT random bytes.
-Reads from `/dev/urandom' when available, falling back to `random'."
-  (or (and (file-readable-p "/dev/urandom")
-           (condition-case nil
-               (with-temp-buffer
-                 (set-buffer-multibyte nil)
-                 (insert-file-contents-literally "/dev/urandom" nil nil count)
-                 (when (= (buffer-size) count)
-                   (buffer-string)))
-             (file-error nil)))
-      (let ((bytes (make-string count 0)))
-        (dotimes (i count)
-          (aset bytes i (random 256)))
-        bytes)))
-
 (defun webx-server--generate-request-id ()
-  "Return a lowercase RFC 4122 UUID v4 string for request correlation."
-  (let ((bytes (webx-server--random-bytes 16)))
-    ;; Set version 4 (0100xxxx) and RFC 4122 variant (10xxxxxx).
-    (aset bytes 6 (logior (logand (aref bytes 6) #x0f) #x40))
-    (aset bytes 8 (logior (logand (aref bytes 8) #x3f) #x80))
-    (format "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x"
-            (aref bytes 0) (aref bytes 1) (aref bytes 2) (aref bytes 3)
-            (aref bytes 4) (aref bytes 5) (aref bytes 6) (aref bytes 7)
-            (aref bytes 8) (aref bytes 9) (aref bytes 10) (aref bytes 11)
-            (aref bytes 12) (aref bytes 13) (aref bytes 14) (aref bytes 15))))
+  "Return a lowercase RFC 4122 UUID v4 string for request correlation.
+Uses `uuidgen-4' temporarily until replaced by Emacs's bundled uuid
+library (note: `uuidgen' is deprecated upstream)."
+  (downcase (uuidgen-4)))
 
 (defun webx-server--format-target (prefix route path)
   "Return the display target for PREFIX, matched ROUTE, and PATH."

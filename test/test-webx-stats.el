@@ -78,13 +78,7 @@
         (id2 (webx-server--generate-request-id)))
     (should (string-match-p re id1))
     (should (string-match-p re id2))
-    (should-not (equal id1 id2)))
-  ;; Exercise the pure-Elisp fallback when /dev/urandom is unavailable.
-  (cl-letf (((symbol-function 'file-readable-p) (lambda (_path) nil)))
-    (let ((fallback (webx-server--generate-request-id)))
-      (should (string-match-p
-               "\\`[0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-4[0-9a-f]\\{3\\}-[89ab][0-9a-f]\\{3\\}-[0-9a-f]\\{12\\}\\'"
-               fallback)))))
+    (should-not (equal id1 id2))))
 
 (ert-deftest test-webx-server-telemetry-and-logx-toggle ()
   (let ((captured nil)
