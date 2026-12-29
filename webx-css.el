@@ -254,9 +254,10 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (align-items . "center")
       (justify-content . "space-between")
       (gap . "12px")
-      (padding . "12px 16px")
+      (min-height . "56px")
+      (padding . "8px 16px")
       (border-bottom . "1px solid var(--border)")
-      (background . "var(--bg-dim)"))
+      (background . "var(--bg-main)"))
      (".webx-header-title" (margin . "0") (font-size . "1.25rem") (font-weight . "700"))
      (".webx-main"
       (flex . "1 1 auto")

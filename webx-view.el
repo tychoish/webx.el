@@ -377,17 +377,21 @@ readable without JavaScript; client controllers explicitly hide them."
    (webx-controls-display-stylesheet)
    (webx-syntax-stylesheet)
    '((".webx-brand"
-      (display . "inline-flex") (align-items . "center") (gap . "10px")
+      (display . "inline-flex") (align-items . "center") (gap . "9px")
       (text-decoration . "none") (color . "var(--fg-main)")
-      (font-size . "19px") (font-weight . "700"))
+      (font-size . "18px") (font-weight . "700")
+      (letter-spacing . "-0.02em") (flex . "0 0 auto"))
      (".webx-brand:hover" (text-decoration . "none"))
      (".webx-logo-mark"
       (display . "grid") (place-items . "center")
       (width . "30px") (height . "30px") (border-radius . "7px")
       (background . "var(--fg-main)") (color . "var(--bg-main)")
       (font-family . "var(--font-serif)") (font-style . "italic")
-      (font-size . "17px") (font-weight . "700") (line-height . "1"))
+      (font-size . "17px") (font-weight . "600") (line-height . "1")
+      (flex . "0 0 auto"))
      (".webx-wordmark" (letter-spacing . "-0.01em"))
+     (".webx-header-subtitle"
+      (margin . "0") (font-size . "13px") (color . "var(--fg-muted)"))
      (".webx-header-controls"
       (display . "inline-flex") (align-items . "center")
       (gap . "8px") (margin-inline-start . "auto"))
@@ -397,18 +401,21 @@ readable without JavaScript; client controllers explicitly hide them."
       (color . "var(--fg-muted)") (background . "var(--bg-panel)")
       (border . "1px solid var(--border)") (border-radius . "4px")
       (padding . "1px 5px") (margin-inline-start . "2px"))
-     (".webx-header-link,.webx-display-trigger"
+     (".webx-header .webx-btn,.webx-header-link,.webx-display-trigger"
       (display . "inline-flex") (align-items . "center") (gap . "6px")
       (white-space . "nowrap") (font-family . "var(--font-ui)")
-      (font-size . "14px") (padding . "6px 10px")
+      (font-size . "14px") (font-weight . "500") (padding . "6px 10px")
       (color . "var(--fg-main)") (background . "var(--bg-main)")
       (border . "1px solid var(--border)") (border-radius . "var(--radius-control, 6px)")
-      (min-height . "var(--tap-min, 44px)") (cursor . "pointer")
+      (min-height . "36px") (min-width . "36px") (cursor . "pointer")
       (list-style . "none") (text-decoration . "none")
       (transition . "background-color 120ms ease,border-color 120ms ease,color 120ms ease,box-shadow 120ms ease"))
-     (".webx-header-link:hover,.webx-display-trigger:hover"
+     (".webx-header .webx-btn:hover:not(:disabled),.webx-header-link:hover,.webx-display-trigger:hover"
       (background . "var(--bg-panel)") (border-color . "var(--border-strong)")
-      (text-decoration . "none"))
+      (color . "var(--fg-main)") (text-decoration . "none"))
+     (".webx-header .webx-btn[aria-expanded=true],.webx-header .webx-btn[aria-pressed=true],.webx-header .webx-btn[aria-selected=true]"
+      (background . "var(--bg-tint)") (border-color . "var(--accent)")
+      (color . "var(--accent)"))
      (".webx-display-trigger::-webkit-details-marker" (display . "none"))
      (".webx-display-menu" (position . "relative") (display . "inline-block"))
      (".webx-display-menu[open] > .webx-display-trigger"
@@ -543,7 +550,7 @@ readable without JavaScript; client controllers explicitly hide them."
      (border-inline-start . "3px solid var(--accent)"))
     (".webx-popup-menu-desc"
      (font-size . ".85rem") (color . "var(--fg-dim)") (font-weight . "400"))
-    ("@media (max-width: 767px)"
+    ("@media (max-width: 767px),(hover:none) and (pointer:coarse)"
      (".webx-workspace-body" (flex-direction . "column"))
      (".webx-workspace-navigation,.webx-workspace-inspector" (flex . "auto"))
      (".webx-metadata" (grid-template-columns . "minmax(0, 1fr)"))
@@ -552,12 +559,15 @@ readable without JavaScript; client controllers explicitly hide them."
      (".webx-command-preview"
       (border-inline-start . "0") (border-top . "1px solid var(--border)")
       (max-height . "28dvh"))
-     (".webx-wordmark,.webx-header .webx-btn-label,.webx-keyboard-hint"
+     (".webx-header" (gap . "8px") (padding . "8px 10px") (flex-wrap . "nowrap"))
+     (".webx-wordmark,.webx-header .webx-btn-label"
       (position . "absolute") (width . "1px") (height . "1px")
       (padding . "0") (margin . "-1px") (overflow . "hidden")
       (clip . "rect(0,0,0,0)") (white-space . "nowrap") (border . "0"))
-     (".webx-header button,.webx-display-trigger,.webx-header-link"
+     (".webx-keyboard-hint" (display . "none"))
+     (".webx-header .webx-btn,.webx-header button,.webx-display-trigger,.webx-header-link"
       (padding . "6px 10px") (min-width . "var(--tap-min, 44px)")
+      (min-height . "var(--tap-min, 44px)")
       (justify-content . "center"))
      (".webx-popup-menu" (display . "block") (max-width . "100%"))
      (".webx-popup-menu-list"

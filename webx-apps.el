@@ -225,17 +225,11 @@ Requires an exact prefix match or a `/' segment boundary so
     (webx-dom-render
      (webx-dom-page
       :title "webx apps"
+      :full-bleed t
       :head-extra (webx-view-font-head)
       :styles (list
                (webx-view-stylesheet)
-               '(("body" (font-family . "var(--font-serif)")
-                  (background . "var(--bg-main)") (color . "var(--fg-main)"))
-                 (".webx-header" (height . "56px") (display . "flex") (align-items . "center")
-                  (justify-content . "flex-start") (gap . "12px") (padding . "0 20px")
-                  (background . "var(--bg-panel)")
-                  (border-bottom . "1px solid var(--border)"))
-                 (".webx-header-subtitle" (font-size . "13px") (color . "var(--fg-muted)")
-                  (margin . "0"))
+               '((".webx-header" (justify-content . "flex-start"))
                  (".webx-main" (padding . "20px 24px"))
                  (".webx-grid" (display . "grid") (gap . "16px")
                   (grid-template-columns . "repeat(auto-fill,minmax(260px,1fr))"))
@@ -253,14 +247,16 @@ Requires an exact prefix match or a `/' segment boundary so
                   (line-height . "1.45"))
                  (".webx-card .webx-btn" (display . "inline-flex") (align-items . "center")
                   (justify-content . "center") (min-height . "var(--tap-min)")
-                  (padding . "8px 18px") (border-radius . "6px")
+                  (padding . "8px 18px") (border-radius . "var(--radius-control, 6px)")
                   (border . "1px solid var(--accent)")
                   (background . "var(--bg-button)") (color . "var(--fg-button)")
                   (font-size . "14px") (font-weight . "600")
                   (text-decoration . "none") (margin-top . "4px"))
                  (".webx-card .webx-btn:hover,.webx-card .webx-btn:focus-visible"
                   (background . "var(--accent-strong)")
-                  (border-color . "var(--accent-strong)"))))
+                  (border-color . "var(--accent-strong)"))
+                 ("@media (max-width: 767px)"
+                  (".webx-main" (padding . "16px")))))
       :header `(header ((class . "webx-header"))
                        (a ((class . "webx-brand") (href . "/"))
                           (span ((class . "webx-logo-mark") (aria-hidden . "true")) "w.")
