@@ -118,14 +118,10 @@ MODE defaults to `webx-tailnet-mode'."
          (webx-tailnet-cgnat-p peer-addr)))
     (_ nil)))
 
-(defun webx-tailnet-user-login (request)
-  "Return the `Tailscale-User-Login' header of REQUEST, or nil."
-  (webx-request-user-login request))
-
 (defun webx-tailnet-user-info (request)
   "Return a plist describing Tailscale identity headers on REQUEST.
 Returns nil when `Tailscale-User-Login' is absent."
-  (when-let* ((login (webx-tailnet-user-login request)))
+  (when-let* ((login (webx-request-user-login request)))
     (list :login login
           :name (webx-request-header request "Tailscale-User-Name")
           :profile-pic (webx-request-header request "Tailscale-User-Profile-Pic"))))
