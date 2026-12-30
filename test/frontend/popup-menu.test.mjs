@@ -1,4 +1,5 @@
-import {test, expect} from 'bun:test';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
 import {createPopupMenu} from '../../assets/dist/popup-menu.mjs';
 
 class Node {
@@ -88,10 +89,10 @@ test('popup menu supports Escape to close and returns focus to summary', () => {
   root.setAttribute('open', '');
   items[0].focus();
   const event = root.emit('keydown', {key: 'Escape'});
-  expect(event.defaultPrevented).toBe(true);
-  expect(root.open).toBe(false);
-  expect(root.getAttribute('open')).toBe(null);
-  expect(doc.activeElement).toBe(summary);
+  assert.strictEqual(event.defaultPrevented, true);
+  assert.strictEqual(root.open, false);
+  assert.strictEqual(root.getAttribute('open'), null);
+  assert.strictEqual(doc.activeElement, summary);
   menu.destroy();
 });
 
@@ -101,8 +102,8 @@ test('popup menu closes on click outside without stealing focus', () => {
   root.open = true;
   outside.focus();
   doc.emit('click', {target: outside});
-  expect(root.open).toBe(false);
-  expect(doc.activeElement).toBe(outside);
+  assert.strictEqual(root.open, false);
+  assert.strictEqual(doc.activeElement, outside);
   menu.destroy();
 });
 
@@ -111,18 +112,18 @@ test('popup menu supports ArrowDown, ArrowUp, Home, and End navigation', () => {
   const menu = createPopupMenu({root, document: doc});
   summary.focus();
   root.emit('keydown', {key: 'ArrowDown'});
-  expect(root.open).toBe(true);
-  expect(doc.activeElement).toBe(items[0]);
+  assert.strictEqual(root.open, true);
+  assert.strictEqual(doc.activeElement, items[0]);
   root.emit('keydown', {key: 'ArrowDown'});
-  expect(doc.activeElement).toBe(items[1]);
+  assert.strictEqual(doc.activeElement, items[1]);
   root.emit('keydown', {key: 'End'});
-  expect(doc.activeElement).toBe(items[2]);
+  assert.strictEqual(doc.activeElement, items[2]);
   root.emit('keydown', {key: 'ArrowDown'});
-  expect(doc.activeElement).toBe(items[0]);
+  assert.strictEqual(doc.activeElement, items[0]);
   root.emit('keydown', {key: 'ArrowUp'});
-  expect(doc.activeElement).toBe(items[2]);
+  assert.strictEqual(doc.activeElement, items[2]);
   root.emit('keydown', {key: 'Home'});
-  expect(doc.activeElement).toBe(items[0]);
+  assert.strictEqual(doc.activeElement, items[0]);
   menu.destroy();
 });
 
@@ -136,13 +137,13 @@ test('popup menu calls onSelect and destroy removes listeners', () => {
   });
   root.open = true;
   root.emit('click', {target: items[1]});
-  expect(root.open).toBe(false);
-  expect(selected).toEqual([['beta', items[1]]]);
+  assert.strictEqual(root.open, false);
+  assert.deepStrictEqual(selected, [['beta', items[1]]]);
 
   root.open = true;
   menu.destroy();
   root.emit('keydown', {key: 'Escape'});
-  expect(root.open).toBe(true);
+  assert.strictEqual(root.open, true);
   root.emit('click', {target: items[0]});
-  expect(selected.length).toBe(1);
+  assert.strictEqual(selected.length, 1);
 });

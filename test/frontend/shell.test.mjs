@@ -1,54 +1,55 @@
-import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { createShellState, detectSlashPrefix, mountShell } from "../../assets/dist/shell.mjs";
 
 describe("webx.shell", () => {
   test("detectSlashPrefix matches active command tokens only", () => {
-    expect(detectSlashPrefix("/tar")).toBe("/tar");
-    expect(detectSlashPrefix("/")).toBe("/");
-    expect(detectSlashPrefix("/target foo")).toBeNull();
-    expect(detectSlashPrefix("plain text")).toBeNull();
+    assert.strictEqual(detectSlashPrefix("/tar"), "/tar");
+    assert.strictEqual(detectSlashPrefix("/"), "/");
+    assert.strictEqual(detectSlashPrefix("/target foo"), null);
+    assert.strictEqual(detectSlashPrefix("plain text"), null);
   });
 
   test("tracks transcript, prompt/status, history, and frames", () => {
     const state = createShellState("s1");
-    expect(state.getSession()).toBe("s1");
+    assert.strictEqual(state.getSession(), "s1");
     state.appendEntry({ kind: "output", text: "hi", prompt: "cap> ", status: "busy" });
-    expect(state.getPrompt()).toBe("cap> ");
-    expect(state.getStatus()).toBe("busy");
-    expect(state.getTranscript().length).toBe(1);
+    assert.strictEqual(state.getPrompt(), "cap> ");
+    assert.strictEqual(state.getStatus(), "busy");
+    assert.strictEqual(state.getTranscript().length, 1);
 
     state.recordHistory("first");
     state.recordHistory("second");
-    expect(state.prevHistory()).toBe("second");
-    expect(state.prevHistory()).toBe("first");
-    expect(state.nextHistory()).toBe("second");
-    expect(state.nextHistory()).toBe("");
+    assert.strictEqual(state.prevHistory(), "second");
+    assert.strictEqual(state.prevHistory(), "first");
+    assert.strictEqual(state.nextHistory(), "second");
+    assert.strictEqual(state.nextHistory(), "");
 
-    expect(state.buildSubmitFrame("ping")).toEqual({
+    assert.deepStrictEqual(state.buildSubmitFrame("ping"), {
       type: "shell:submit",
       session: "s1",
       input: "ping",
     });
-    expect(state.buildCompleteFrame("/t")).toEqual({
+    assert.deepStrictEqual(state.buildCompleteFrame("/t"), {
       type: "shell:complete",
       id: 1,
       session: "s1",
       prefix: "/t",
     });
-    expect(state.buildSwitchFrame("s2")).toEqual({
+    assert.deepStrictEqual(state.buildSwitchFrame("s2"), {
       type: "shell:switch",
       session: "s2",
     });
-    expect(state.buildCreateFrame("Inbox")).toEqual({
+    assert.deepStrictEqual(state.buildCreateFrame("Inbox"), {
       type: "shell:create",
       title: "Inbox",
     });
-    expect(state.buildSessionsFrame()).toEqual({
+    assert.deepStrictEqual(state.buildSessionsFrame(), {
       type: "shell:sessions",
     });
 
     state.replaceTranscript([]);
-    expect(state.getTranscript()).toEqual([]);
+    assert.deepStrictEqual(state.getTranscript(), []);
   });
 
   test("mountShell auto-scrolls renderEntry and clears transcript", () => {
@@ -81,13 +82,13 @@ describe("webx.shell", () => {
       const api = mountShell(formEl, transcriptEl, wsClient, state);
       api.renderEntry({ kind: "output", text: "first" });
       api.renderEntry({ kind: "error", text: "oops" });
-      expect(rows.length).toBe(2);
-      expect(rows[0].className).toBe("webx-shell-line webx-shell-output");
-      expect(rows[1].className).toBe("webx-shell-line webx-shell-error");
-      expect(transcriptEl.scrollTop).toBe(48);
+      assert.strictEqual(rows.length, 2);
+      assert.strictEqual(rows[0].className, "webx-shell-line webx-shell-output");
+      assert.strictEqual(rows[1].className, "webx-shell-line webx-shell-error");
+      assert.strictEqual(transcriptEl.scrollTop, 48);
 
       api.clearTranscript();
-      expect(transcriptEl.textContent).toBe("");
+      assert.strictEqual(transcriptEl.textContent, "");
     } finally {
       globalThis.document = origDoc;
     }

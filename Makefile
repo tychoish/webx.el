@@ -1,7 +1,7 @@
 EMACS ?= emacs
-BUN ?= bun
+NODE ?= node
 
-.PHONY: test lint build-frontend test-frontend clean
+.PHONY: test lint build-frontend check-frontend lint-frontend test-frontend clean
 
 test:
 	$(EMACS) -Q --batch -L . -l test/test-helper.el \
@@ -13,10 +13,16 @@ lint:
 	  -f batch-byte-compile webx*.el && rm -f *.elc
 
 build-frontend:
-	$(BUN) run build:eli
+	$(EMACS) -Q --batch -L . --eval "(progn (require 'webx-build) (princ (webx-build-frontend default-directory)) (terpri))"
+
+check-frontend:
+	$(EMACS) -Q --batch -L . --eval "(progn (require 'webx-build) (princ (webx-check-frontend default-directory)))"
+
+lint-frontend:
+	$(EMACS) -Q --batch -L . --eval "(progn (require 'webx-build) (princ (webx-lint-frontend default-directory)))"
 
 test-frontend:
-	$(BUN) test test/frontend
+	$(NODE) --test test/frontend/*.test.mjs
 
 clean:
 	rm -rf *.elc assets/raw assets/dist/eliscript-project.json coverage

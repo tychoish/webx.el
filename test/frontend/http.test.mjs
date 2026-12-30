@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { afterEach, describe, test } from "node:test";
 import {
   fetchJson,
   postJson,
@@ -21,7 +22,7 @@ describe("webx.http", () => {
         return JSON.stringify({ hello: "world" });
       },
     });
-    expect(await fetchJson("/api/ok")).toEqual({ hello: "world" });
+    assert.deepStrictEqual(await fetchJson("/api/ok"), { hello: "world" });
 
     globalThis.fetch = async () => ({
       ok: true,
@@ -30,7 +31,7 @@ describe("webx.http", () => {
         return "";
       },
     });
-    expect(await fetchJson("/api/empty")).toBeNull();
+    assert.strictEqual(await fetchJson("/api/empty"), null);
   });
 
   test("fetchJson throws JSON error/message or HTTP status fallback", async () => {
@@ -41,7 +42,7 @@ describe("webx.http", () => {
         return JSON.stringify({ error: "bad input" });
       },
     });
-    await expect(fetchJson("/api/err")).rejects.toThrow("bad input");
+    await assert.rejects(() => fetchJson("/api/err"), /bad input/);
 
     globalThis.fetch = async () => ({
       ok: false,
@@ -50,7 +51,7 @@ describe("webx.http", () => {
         return JSON.stringify({ message: "invalid" });
       },
     });
-    await expect(fetchJson("/api/msg")).rejects.toThrow("invalid");
+    await assert.rejects(() => fetchJson("/api/msg"), /invalid/);
 
     globalThis.fetch = async () => ({
       ok: false,
@@ -59,7 +60,7 @@ describe("webx.http", () => {
         return "<html>Bad Gateway</html>";
       },
     });
-    await expect(fetchJson("/api/raw")).rejects.toThrow("HTTP 502");
+    await assert.rejects(() => fetchJson("/api/raw"), /HTTP 502/);
   });
 
   test("postJson sends POST with JSON content-type and body", async () => {
@@ -80,19 +81,19 @@ describe("webx.http", () => {
       { title: "Note" },
       { headers: { "X-Custom": "1" } },
     );
-    expect(res).toEqual({ saved: true });
-    expect(captured.url).toBe("/api/save");
-    expect(captured.options.method).toBe("POST");
-    expect(captured.options.headers["Content-Type"]).toBe("application/json");
-    expect(captured.options.headers["X-Custom"]).toBe("1");
-    expect(captured.options.body).toBe(JSON.stringify({ title: "Note" }));
+    assert.deepStrictEqual(res, { saved: true });
+    assert.strictEqual(captured.url, "/api/save");
+    assert.strictEqual(captured.options.method, "POST");
+    assert.strictEqual(captured.options.headers["Content-Type"], "application/json");
+    assert.strictEqual(captured.options.headers["X-Custom"], "1");
+    assert.strictEqual(captured.options.body, JSON.stringify({ title: "Note" }));
   });
 
   test("readQueryParam reads params and tolerates missing search", () => {
-    expect(readQueryParam("view", "?view=dc&span=week")).toBe("dc");
-    expect(readQueryParam("missing", "?view=dc")).toBeNull();
-    expect(readQueryParam("view", "")).toBeNull();
-    expect(readQueryParam("view", null)).toBeNull();
+    assert.strictEqual(readQueryParam("view", "?view=dc&span=week"), "dc");
+    assert.strictEqual(readQueryParam("missing", "?view=dc"), null);
+    assert.strictEqual(readQueryParam("view", ""), null);
+    assert.strictEqual(readQueryParam("view", null), null);
   });
 
   test("updateQueryParams sets/deletes params and calls replaceState or pushState", () => {
@@ -111,19 +112,20 @@ describe("webx.http", () => {
       { view: "dc", q: "", span: "week" },
       { history, location },
     );
-    expect(next).toBe("/agenda/?view=dc&span=week#top");
-    expect(calls).toEqual([{ kind: "replace", url: "/agenda/?view=dc&span=week#top" }]);
+    assert.strictEqual(next, "/agenda/?view=dc&span=week#top");
+    assert.deepStrictEqual(calls, [{ kind: "replace", url: "/agenda/?view=dc&span=week#top" }]);
 
     const pushed = updateQueryParams(
       { view: "t", span: null },
       { history, location: { pathname: "/agenda/", search: "?view=dc&span=week", hash: "" }, replace: false },
     );
-    expect(pushed).toBe("/agenda/?view=t");
-    expect(calls[1]).toEqual({ kind: "push", url: "/agenda/?view=t" });
+    assert.strictEqual(pushed, "/agenda/?view=t");
+    assert.deepStrictEqual(calls[1], { kind: "push", url: "/agenda/?view=t" });
 
     // Headless runtime without history still computes the next URL safely.
-    expect(
+    assert.strictEqual(
       updateQueryParams({ view: "m" }, { location: { pathname: "/agenda/", search: "", hash: "" } }),
-    ).toBe("/agenda/?view=m");
+      "/agenda/?view=m",
+    );
   });
 });

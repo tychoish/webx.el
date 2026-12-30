@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { bindToggleGroup, copyText, el, element, showToast } from "../../assets/dist/dom.mjs";
 
 function makeFakeNode(tag, attrs = {}) {
@@ -39,24 +40,24 @@ describe("webx.dom", () => {
   test("el and element avoid rendering null/undefined as text", () => {
     const doc = makeFakeDoc();
     const undefNode = el(doc, "span", "cls", undefined);
-    expect(undefNode.className).toBe("cls");
-    expect(undefNode.textContent).toBe("__unset__");
+    assert.strictEqual(undefNode.className, "cls");
+    assert.strictEqual(undefNode.textContent, "__unset__");
 
     const nullNode = el(doc, "span", null, null);
-    expect(nullNode.className).toBe("");
-    expect(nullNode.textContent).toBe("__unset__");
+    assert.strictEqual(nullNode.className, "");
+    assert.strictEqual(nullNode.textContent, "__unset__");
 
     const emptyNode = el(doc, "span", "cls", "");
-    expect(emptyNode.textContent).toBe("");
+    assert.strictEqual(emptyNode.textContent, "");
 
     const zeroNode = element(doc, "span", 0);
-    expect(zeroNode.textContent).toBe(0);
+    assert.strictEqual(zeroNode.textContent, 0);
 
     const textNode = element(doc, "p", "hello");
-    expect(textNode.textContent).toBe("hello");
+    assert.strictEqual(textNode.textContent, "hello");
 
     const plain = element(doc, "div", undefined);
-    expect(plain.textContent).toBe("__unset__");
+    assert.strictEqual(plain.textContent, "__unset__");
   });
 
   test("bindToggleGroup updates aria-pressed, aria-checked, and cleans up", () => {
@@ -72,21 +73,21 @@ describe("webx.dom", () => {
     );
 
     btnA.click();
-    expect(btnA.getAttribute("aria-pressed")).toBe("true");
-    expect(btnA.getAttribute("aria-checked")).toBe("true");
-    expect(btnB.getAttribute("aria-pressed")).toBe("false");
-    expect(btnB.getAttribute("aria-checked")).toBe("false");
-    expect(changes).toEqual([["open", btnA]]);
+    assert.strictEqual(btnA.getAttribute("aria-pressed"), "true");
+    assert.strictEqual(btnA.getAttribute("aria-checked"), "true");
+    assert.strictEqual(btnB.getAttribute("aria-pressed"), "false");
+    assert.strictEqual(btnB.getAttribute("aria-checked"), "false");
+    assert.deepStrictEqual(changes, [["open", btnA]]);
 
     btnB.click();
-    expect(btnA.getAttribute("aria-pressed")).toBe("false");
-    expect(btnB.getAttribute("aria-pressed")).toBe("true");
-    expect(changes.length).toBe(2);
+    assert.strictEqual(btnA.getAttribute("aria-pressed"), "false");
+    assert.strictEqual(btnB.getAttribute("aria-pressed"), "true");
+    assert.strictEqual(changes.length, 2);
 
     destroy();
     btnA.click();
-    expect(changes.length).toBe(2);
-    expect(btnB.getAttribute("aria-pressed")).toBe("true");
+    assert.strictEqual(changes.length, 2);
+    assert.strictEqual(btnB.getAttribute("aria-pressed"), "true");
   });
 
   test("bindToggleGroup supports allowDeselect restoring defaultValue", () => {
@@ -101,18 +102,18 @@ describe("webx.dom", () => {
     );
 
     btnTodo.click();
-    expect(changes).toEqual(["todo"]);
-    expect(btnTodo.getAttribute("aria-pressed")).toBe("true");
-    expect(btnAll.getAttribute("aria-pressed")).toBe("false");
+    assert.deepStrictEqual(changes, ["todo"]);
+    assert.strictEqual(btnTodo.getAttribute("aria-pressed"), "true");
+    assert.strictEqual(btnAll.getAttribute("aria-pressed"), "false");
 
     btnTodo.click();
-    expect(changes).toEqual(["todo", "all"]);
-    expect(btnTodo.getAttribute("aria-pressed")).toBe("false");
-    expect(btnAll.getAttribute("aria-pressed")).toBe("true");
+    assert.deepStrictEqual(changes, ["todo", "all"]);
+    assert.strictEqual(btnTodo.getAttribute("aria-pressed"), "false");
+    assert.strictEqual(btnAll.getAttribute("aria-pressed"), "true");
 
     btnAll.click();
-    expect(changes).toEqual(["todo", "all", "all"]);
-    expect(btnAll.getAttribute("aria-pressed")).toBe("true");
+    assert.deepStrictEqual(changes, ["todo", "all", "all"]);
+    assert.strictEqual(btnAll.getAttribute("aria-pressed"), "true");
   });
 
   test("showToast creates accessible toast region and dismisses", () => {
@@ -143,12 +144,12 @@ describe("webx.dom", () => {
       createElement: makeRichNode,
     };
     const t = showToast(doc, "Agenda cancelled", { kind: "error" });
-    expect(bodyChildren.length).toBe(1);
-    expect(t.element.getAttribute("role")).toBe("alert");
-    expect(t.element.getAttribute("data-kind")).toBe("error");
-    expect(t.element.children[0].textContent).toBe("Agenda cancelled");
+    assert.strictEqual(bodyChildren.length, 1);
+    assert.strictEqual(t.element.getAttribute("role"), "alert");
+    assert.strictEqual(t.element.getAttribute("data-kind"), "error");
+    assert.strictEqual(t.element.children[0].textContent, "Agenda cancelled");
     t.element.children[1].click();
-    expect(t.element.removed).toBe(true);
+    assert.strictEqual(t.element.removed, true);
   });
 
   test("copyText uses clipboard API and falls back to execCommand", async () => {
@@ -165,7 +166,7 @@ describe("webx.dom", () => {
       },
     };
     await copyText(clipDoc, "https://example.test/note");
-    expect(wrote).toBe("https://example.test/note");
+    assert.strictEqual(wrote, "https://example.test/note");
 
     let appended = null;
     let removed = false;
@@ -193,9 +194,9 @@ describe("webx.dom", () => {
     });
 
     await copyText(makeFallbackDoc(true, null), "fallback-1");
-    expect(appended.value).toBe("fallback-1");
-    expect(execCmd).toBe("copy");
-    expect(removed).toBe(true);
+    assert.strictEqual(appended.value, "fallback-1");
+    assert.strictEqual(execCmd, "copy");
+    assert.strictEqual(removed, true);
 
     removed = false;
     const rejectingClip = {
@@ -204,11 +205,12 @@ describe("webx.dom", () => {
       },
     };
     await copyText(makeFallbackDoc(true, rejectingClip), "fallback-2");
-    expect(appended.value).toBe("fallback-2");
-    expect(removed).toBe(true);
+    assert.strictEqual(appended.value, "fallback-2");
+    assert.strictEqual(removed, true);
 
-    await expect(copyText(makeFallbackDoc(false, null), "nope")).rejects.toThrow(
-      "Copy command failed",
+    await assert.rejects(
+      () => copyText(makeFallbackDoc(false, null), "nope"),
+      /Copy command failed/,
     );
   });
 });

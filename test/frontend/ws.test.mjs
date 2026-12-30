@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
   computeBackoff,
   createWSClient,
@@ -32,9 +33,9 @@ function makeFakeSocket() {
 
 describe("webx.ws", () => {
   test("computeBackoff grows exponentially and caps", () => {
-    expect(computeBackoff(0, 100, 1000)).toBe(100);
-    expect(computeBackoff(2, 100, 1000)).toBe(400);
-    expect(computeBackoff(10, 100, 1000)).toBe(1000);
+    assert.strictEqual(computeBackoff(0, 100, 1000), 100);
+    assert.strictEqual(computeBackoff(2, 100, 1000), 400);
+    assert.strictEqual(computeBackoff(10, 100, 1000), 1000);
   });
 
   test("queues sends before open and replays topic subscriptions", async () => {
@@ -61,52 +62,54 @@ describe("webx.ws", () => {
     client.connect();
     client.subscribe("news");
     client.send({ type: "hello" });
-    expect(client.getQueueSize()).toBe(2);
+    assert.strictEqual(client.getQueueSize(), 2);
 
     sockets[0].open();
-    expect(client.getState()).toBe("open");
-    expect(client.getQueueSize()).toBe(0);
-    expect(sockets[0].sent.some((m) => m.includes("subscribe"))).toBe(true);
-    expect(sockets[0].sent.some((m) => m.includes("hello"))).toBe(true);
+    assert.strictEqual(client.getState(), "open");
+    assert.strictEqual(client.getQueueSize(), 0);
+    assert.strictEqual(sockets[0].sent.some((m) => m.includes("subscribe")), true);
+    assert.strictEqual(sockets[0].sent.some((m) => m.includes("hello")), true);
 
     sockets[0].onmessage({ data: "ping" });
-    expect(received).toEqual(["ping"]);
+    assert.deepStrictEqual(received, ["ping"]);
 
     // Drop triggers reconnect and replays subscribed topics.
     sockets[0].onclose();
-    expect(client.getState()).toBe("reconnecting");
+    assert.strictEqual(client.getState(), "reconnecting");
     await new Promise((r) => setTimeout(r, 30));
-    expect(sockets.length).toBe(2);
+    assert.strictEqual(sockets.length, 2);
     sockets[1].open();
-    expect(sockets[1].sent).toEqual([
+    assert.deepStrictEqual(sockets[1].sent, [
       JSON.stringify({ type: "subscribe", topic: "news" }),
     ]);
 
     // Manual close does not reconnect.
     client.close();
     await new Promise((r) => setTimeout(r, 30));
-    expect(sockets.length).toBe(2);
-    expect(states).toContain("open");
+    assert.strictEqual(sockets.length, 2);
+    assert.ok(states.includes("open"));
   });
 
   test("wsUrlForLocation, parseWSMessage, and isControlMessage helpers", () => {
-    expect(wsUrlForLocation({ protocol: "http:", host: "127.0.0.1:8080" })).toBe(
+    assert.strictEqual(
+      wsUrlForLocation({ protocol: "http:", host: "127.0.0.1:8080" }),
       "ws://127.0.0.1:8080/ws",
     );
-    expect(
+    assert.strictEqual(
       wsUrlForLocation({ protocol: "https:", host: "box.ts.net" }, "/custom/ws"),
-    ).toBe("wss://box.ts.net/custom/ws");
+      "wss://box.ts.net/custom/ws",
+    );
 
-    expect(parseWSMessage('{"type":"pong"}')).toEqual({ type: "pong" });
-    expect(parseWSMessage({ type: "ok" })).toEqual({ type: "ok" });
-    expect(parseWSMessage("{bad json")).toBeNull();
-    expect(parseWSMessage("42")).toBeNull();
-    expect(parseWSMessage(null)).toBeNull();
+    assert.deepStrictEqual(parseWSMessage('{"type":"pong"}'), { type: "pong" });
+    assert.deepStrictEqual(parseWSMessage({ type: "ok" }), { type: "ok" });
+    assert.strictEqual(parseWSMessage("{bad json"), null);
+    assert.strictEqual(parseWSMessage("42"), null);
+    assert.strictEqual(parseWSMessage(null), null);
 
-    expect(isControlMessage({ type: "subscribed" })).toBe(true);
-    expect(isControlMessage({ type: "unsubscribed" })).toBe(true);
-    expect(isControlMessage({ type: "pong" })).toBe(true);
-    expect(isControlMessage({ type: "shell:output" })).toBe(false);
-    expect(isControlMessage(null)).toBe(false);
+    assert.strictEqual(isControlMessage({ type: "subscribed" }), true);
+    assert.strictEqual(isControlMessage({ type: "unsubscribed" }), true);
+    assert.strictEqual(isControlMessage({ type: "pong" }), true);
+    assert.strictEqual(isControlMessage({ type: "shell:output" }), false);
+    assert.strictEqual(isControlMessage(null), false);
   });
 });

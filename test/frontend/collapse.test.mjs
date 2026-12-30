@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
   createCollapseStore,
   cycleNextState,
@@ -23,15 +24,15 @@ describe("webx.collapse", () => {
     const storage = makeMemoryStorage();
     const store = createCollapseStore({ key: "k1", storage });
 
-    expect(store.isOpen("a", true)).toBe(true);
-    expect(store.toggle("a", true)).toBe(false);
-    expect(store.isOpen("a", true)).toBe(false);
+    assert.strictEqual(store.isOpen("a", true), true);
+    assert.strictEqual(store.toggle("a", true), false);
+    assert.strictEqual(store.isOpen("a", true), false);
 
     store.expandAll(["a", "b"]);
-    expect(store.isOpen("b", false)).toBe(true);
+    assert.strictEqual(store.isOpen("b", false), true);
 
     store.collapseAll(["a", "b"]);
-    expect(store.isOpen("a", true)).toBe(false);
+    assert.strictEqual(store.isOpen("a", true), false);
 
     store.collapseToDepth(
       [
@@ -41,37 +42,37 @@ describe("webx.collapse", () => {
       ],
       2,
     );
-    expect(store.isOpen("root", false)).toBe(true);
-    expect(store.isOpen("child", false)).toBe(true);
-    expect(store.isOpen("deep", true)).toBe(false);
+    assert.strictEqual(store.isOpen("root", false), true);
+    assert.strictEqual(store.isOpen("child", false), true);
+    assert.strictEqual(store.isOpen("deep", true), false);
 
     const reloaded = createCollapseStore({ key: "k1", storage });
-    expect(reloaded.isOpen("root", false)).toBe(true);
-    expect(reloaded.isOpen("deep", true)).toBe(false);
-    expect(reloaded.snapshot().child).toBe(true);
+    assert.strictEqual(reloaded.isOpen("root", false), true);
+    assert.strictEqual(reloaded.isOpen("deep", true), false);
+    assert.strictEqual(reloaded.snapshot().child, true);
   });
 
   test("computes cycle transitions, effective state, and metadata", () => {
-    expect(cycleNextState("collapsed", 0)).toBe("expanded");
-    expect(cycleNextState("expanded", 0)).toBe("collapsed");
-    expect(cycleNextState("collapsed", 2)).toBe("children");
-    expect(cycleNextState("children", 2)).toBe("expanded");
-    expect(cycleNextState("expanded", 2)).toBe("collapsed");
+    assert.strictEqual(cycleNextState("collapsed", 0), "expanded");
+    assert.strictEqual(cycleNextState("expanded", 0), "collapsed");
+    assert.strictEqual(cycleNextState("collapsed", 2), "children");
+    assert.strictEqual(cycleNextState("children", 2), "expanded");
+    assert.strictEqual(cycleNextState("expanded", 2), "collapsed");
 
     const entries = [
       { id: "r1", depth: 0 },
       { id: "c1", depth: 1 },
     ];
-    expect(effectiveCycleState([], () => true)).toBe("collapsed");
-    expect(effectiveCycleState(entries, () => false)).toBe("collapsed");
-    expect(effectiveCycleState(entries, () => true)).toBe("expanded");
-    expect(effectiveCycleState(entries, (_id, depth) => depth === 0)).toBe("children");
-    expect(effectiveCycleState(entries, (_id, depth) => depth === 1)).toBe("mixed");
+    assert.strictEqual(effectiveCycleState([], () => true), "collapsed");
+    assert.strictEqual(effectiveCycleState(entries, () => false), "collapsed");
+    assert.strictEqual(effectiveCycleState(entries, () => true), "expanded");
+    assert.strictEqual(effectiveCycleState(entries, (_id, depth) => depth === 0), "children");
+    assert.strictEqual(effectiveCycleState(entries, (_id, depth) => depth === 1), "mixed");
 
-    expect(cycleStateMeta("collapsed", 2).next).toBe("children");
-    expect(cycleStateMeta("collapsed", 0).next).toBe("expanded");
-    expect(cycleStateMeta("children", 2).label).toBe("Level 1");
-    expect(cycleStateMeta("expanded", 2).icon).toBe("−");
-    expect(cycleStateMeta("mixed", 2).label).toBe("Mixed");
+    assert.strictEqual(cycleStateMeta("collapsed", 2).next, "children");
+    assert.strictEqual(cycleStateMeta("collapsed", 0).next, "expanded");
+    assert.strictEqual(cycleStateMeta("children", 2).label, "Level 1");
+    assert.strictEqual(cycleStateMeta("expanded", 2).icon, "−");
+    assert.strictEqual(cycleStateMeta("mixed", 2).label, "Mixed");
   });
 });

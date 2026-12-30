@@ -35,24 +35,30 @@ jobs:
         with:
           elpaish: true
 
-  frontend:
+  frontend-build:
+    runs-on: ubuntu-latest
+    container: silex/emacs:30.2-ci
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and check Eliscript bundles (pure Emacs)
+        run: |
+          emacs -Q --batch -L . \
+            --eval "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory))"
+
+      - name: Verify committed bundles match source
+        run: git diff --exit-code assets/dist
+
+  frontend-test:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: "1.5.0"
+          node-version: "24"
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build Eliscript bundles
-        run: bun run build:eli
-
-      - name: Verify committed bundles match source
-        run: git diff --exit-code assets/dist
-
-      - name: Run frontend tests
-        run: bun test test/frontend
+      - name: Run frontend unit tests
+        run: node --test test/frontend/*.test.mjs

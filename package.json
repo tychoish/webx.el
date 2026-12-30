@@ -4,9 +4,8 @@
   "type": "module",
   "description": "Eliscript client runtime for webx.el",
   "scripts": {
-    "build:eli": "eliscript-build --config eliscript.json && bun scripts/bundle-dist.mjs",
-    "check:eli": "eliscript-check --config eliscript.json",
-    "test": "bun test test/frontend"
+    "test": "node --test test/frontend/*.test.mjs",
+    "lint:eli": "node node_modules/eliscript/bootstrap/host/check-cli.mjs --config eliscript.json --lint"
   },
   "devDependencies": {
     "eliscript": "0.1.6"

@@ -125,13 +125,27 @@ make test
 make lint
 #+end_src
 
-Rebuild and test the Eliscript client bundles (requires Bun 1.4+):
+Rebuild and check the Eliscript client bundles purely in Emacs (no Node or Bun
+required; `webx-build-bootstrap' auto-downloads and verifies the pinned
+Eliscript compiler tarball when not already on `load-path' or in
+=node_modules/eliscript/=):
 
 #+begin_src bash
-bun install --frozen-lockfile
-bun run build:eli
-bun test test/frontend
+make check-frontend
+make build-frontend
 #+end_src
+
+External validation tasks (unit tests via =node --test= and optional =.eli=
+linting) are discovered automatically by =builder.el= via the =Makefile= or
+run directly:
+
+#+begin_src bash
+make test-frontend
+make lint-frontend
+#+end_src
+
+=builder= is an optional development/validation dependency and is not required
+for runtime serving or pure-Emacs frontend builds.
 
 * License
 :PROPERTIES:

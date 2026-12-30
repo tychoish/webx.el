@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
   initDisplayMenu,
   initMobileShell,
@@ -44,20 +45,21 @@ function makeEl(attrs = {}) {
 
 describe("webx.mobile", () => {
   test("viewport, tab state, and theme attribute helpers", () => {
-    expect(isMobileViewport(390, 768)).toBe(true);
-    expect(isMobileViewport(1024, 768)).toBe(false);
-    expect(
+    assert.strictEqual(isMobileViewport(390, 768), true);
+    assert.strictEqual(isMobileViewport(1024, 768), false);
+    assert.deepStrictEqual(
       selectTabState([{ id: "a" }, { id: "b" }], "b"),
-    ).toEqual([
-      { id: "a", active: false },
-      { id: "b", active: true },
-    ]);
+      [
+        { id: "a", active: false },
+        { id: "b", active: true },
+      ],
+    );
 
     const root = makeEl();
     setTheme("dark", root);
-    expect(root.getAttribute("data-theme")).toBe("dark");
+    assert.strictEqual(root.getAttribute("data-theme"), "dark");
     setTheme("auto", root);
-    expect(root.getAttribute("data-theme")).toBeNull();
+    assert.strictEqual(root.getAttribute("data-theme"), null);
   });
 
   test("initMobileShell switches tabs, toggles drawer, and updates kb inset", () => {
@@ -88,18 +90,18 @@ describe("webx.mobile", () => {
     };
 
     const api = initMobileShell({ document: doc, window: win });
-    expect(docEl.style._props["--webx-kb-inset"]).toBe("300px");
+    assert.strictEqual(docEl.style._props["--webx-kb-inset"], "300px");
 
     tabB.click();
-    expect(tabB.getAttribute("aria-current")).toBe("page");
-    expect(tabA.getAttribute("aria-current")).toBeNull();
-    expect(panelA.hidden).toBe(true);
-    expect(panelB.hidden).toBe(false);
+    assert.strictEqual(tabB.getAttribute("aria-current"), "page");
+    assert.strictEqual(tabA.getAttribute("aria-current"), null);
+    assert.strictEqual(panelA.hidden, true);
+    assert.strictEqual(panelB.hidden, false);
 
-    expect(api.toggleDrawer("nav")).toBe(true);
-    expect(drawer.getAttribute("data-open")).toBe("true");
-    expect(api.toggleDrawer("nav", false)).toBe(false);
-    expect(drawer.getAttribute("data-open")).toBe("false");
+    assert.strictEqual(api.toggleDrawer("nav"), true);
+    assert.strictEqual(drawer.getAttribute("data-open"), "true");
+    assert.strictEqual(api.toggleDrawer("nav", false), false);
+    assert.strictEqual(drawer.getAttribute("data-open"), "false");
   });
 
   test("installKeyboardInset updates CSS var and removes listeners on destroy", () => {
@@ -119,18 +121,18 @@ describe("webx.mobile", () => {
     const win = { innerHeight: 800, visualViewport: vv };
 
     const destroy = installKeyboardInset(win, doc);
-    expect(docEl.style._props["--webx-kb-inset"]).toBe("200px");
-    expect(vvListeners.resize.length).toBe(1);
-    expect(vvListeners.scroll.length).toBe(1);
+    assert.strictEqual(docEl.style._props["--webx-kb-inset"], "200px");
+    assert.strictEqual(vvListeners.resize.length, 1);
+    assert.strictEqual(vvListeners.scroll.length, 1);
 
     vv.height = 500;
     vv.offsetTop = 50;
     vvListeners.resize[0]();
-    expect(docEl.style._props["--webx-kb-inset"]).toBe("250px");
+    assert.strictEqual(docEl.style._props["--webx-kb-inset"], "250px");
 
     destroy();
-    expect(vvListeners.resize.length).toBe(0);
-    expect(vvListeners.scroll.length).toBe(0);
+    assert.strictEqual(vvListeners.resize.length, 0);
+    assert.strictEqual(vvListeners.scroll.length, 0);
   });
 
   test("initMobileShell supports keepPanelsVisible, onActivate, and destroy", () => {
@@ -174,15 +176,15 @@ describe("webx.mobile", () => {
     });
 
     tabB.click();
-    expect(panelA.hidden).toBe(false);
-    expect(panelB.hidden).toBe(false);
-    expect(activated).toEqual(["b"]);
+    assert.strictEqual(panelA.hidden, false);
+    assert.strictEqual(panelB.hidden, false);
+    assert.deepStrictEqual(activated, ["b"]);
 
     api.destroy();
     tabA.click();
-    expect(activated).toEqual(["b"]);
-    expect(vvListeners.resize.length).toBe(0);
-    expect(vvListeners.scroll.length).toBe(0);
+    assert.deepStrictEqual(activated, ["b"]);
+    assert.strictEqual(vvListeners.resize.length, 0);
+    assert.strictEqual(vvListeners.scroll.length, 0);
   });
 
   test("initDisplayMenu supports extraRoot, custom restore, and onChange", () => {
@@ -217,13 +219,13 @@ describe("webx.mobile", () => {
       restore: (attr) => (attr === "data-theme" ? "dark" : null),
       onChange: (attr, val) => changes.push([attr, val]),
     });
-    expect(root.getAttribute("data-theme")).toBe("dark");
-    expect(docEl.getAttribute("data-theme")).toBe("dark");
-    expect(darkBtn.getAttribute("aria-checked")).toBe("true");
-    expect(root.getAttribute("data-controls-display")).toBe("icons");
-    expect(iconsBtn.getAttribute("aria-checked")).toBe("true");
+    assert.strictEqual(root.getAttribute("data-theme"), "dark");
+    assert.strictEqual(docEl.getAttribute("data-theme"), "dark");
+    assert.strictEqual(darkBtn.getAttribute("aria-checked"), "true");
+    assert.strictEqual(root.getAttribute("data-controls-display"), "icons");
+    assert.strictEqual(iconsBtn.getAttribute("aria-checked"), "true");
     bothBtn.click();
-    expect(changes).toEqual([["data-controls-display", "both"]]);
-    expect(bothBtn.getAttribute("aria-checked")).toBe("true");
+    assert.deepStrictEqual(changes, [["data-controls-display", "both"]]);
+    assert.strictEqual(bothBtn.getAttribute("aria-checked"), "true");
   });
 });

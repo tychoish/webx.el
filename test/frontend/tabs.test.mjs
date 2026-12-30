@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { createTabs, createViewTabStore } from "../../assets/dist/tabs.mjs";
 
 class FakeNode {
@@ -102,31 +103,31 @@ describe("webx.tabs", () => {
       onActivate: (id) => activated.push(id),
     });
     ctrl.activate("a");
-    expect(tabs[0].btn.getAttribute("aria-selected")).toBe("true");
-    expect(tabs[1].btn.getAttribute("aria-selected")).toBe("false");
-    expect(tabs[0].panel.hidden).toBe(false);
-    expect(tabs[1].panel.hidden).toBe(true);
+    assert.strictEqual(tabs[0].btn.getAttribute("aria-selected"), "true");
+    assert.strictEqual(tabs[1].btn.getAttribute("aria-selected"), "false");
+    assert.strictEqual(tabs[0].panel.hidden, false);
+    assert.strictEqual(tabs[1].panel.hidden, true);
 
     tabs[0].btn.emit("keydown", { key: "ArrowRight" });
-    expect(doc.activeElement).toBe(tabs[1].btn);
-    expect(tabs[1].btn.getAttribute("aria-selected")).toBe("true");
+    assert.strictEqual(doc.activeElement, tabs[1].btn);
+    assert.strictEqual(tabs[1].btn.getAttribute("aria-selected"), "true");
 
     tabs[1].btn.emit("keydown", { key: "End" });
-    expect(doc.activeElement).toBe(tabs[2].btn);
-    expect(tabs[2].btn.getAttribute("aria-selected")).toBe("true");
+    assert.strictEqual(doc.activeElement, tabs[2].btn);
+    assert.strictEqual(tabs[2].btn.getAttribute("aria-selected"), "true");
 
     tabs[2].btn.emit("keydown", { key: "ArrowRight" });
-    expect(doc.activeElement).toBe(tabs[0].btn);
+    assert.strictEqual(doc.activeElement, tabs[0].btn);
 
     tabs[0].btn.emit("keydown", { key: "ArrowLeft" });
-    expect(doc.activeElement).toBe(tabs[2].btn);
+    assert.strictEqual(doc.activeElement, tabs[2].btn);
 
     tabs[2].btn.emit("keydown", { key: "Home" });
-    expect(doc.activeElement).toBe(tabs[0].btn);
+    assert.strictEqual(doc.activeElement, tabs[0].btn);
 
     // Composing events should be ignored.
     tabs[0].btn.emit("keydown", { key: "ArrowRight", isComposing: true });
-    expect(doc.activeElement).toBe(tabs[0].btn);
+    assert.strictEqual(doc.activeElement, tabs[0].btn);
 
     ctrl.destroy();
   });
@@ -153,12 +154,12 @@ describe("webx.tabs", () => {
     });
 
     ctrl.activate("dc");
-    expect(syncCalls).toEqual(["dc"]);
-    expect(historyCalls).toEqual(["/agenda/?span=week&view=dc"]);
+    assert.deepStrictEqual(syncCalls, ["dc"]);
+    assert.deepStrictEqual(historyCalls, ["/agenda/?span=week&view=dc"]);
 
     ctrl.activate("dc", { skipUrl: true });
-    expect(syncCalls).toEqual(["dc"]);
-    expect(historyCalls).toHaveLength(1);
+    assert.deepStrictEqual(syncCalls, ["dc"]);
+    assert.strictEqual(historyCalls.length, 1);
     ctrl.destroy();
   });
 
@@ -172,43 +173,43 @@ describe("webx.tabs", () => {
     };
 
     const store = createViewTabStore(opts);
-    expect(store.getPinned()).toEqual(["a", "dc", "dt", "dq"]);
-    expect(store.getOpen()).toEqual([]);
-    expect(store.isPinned("dc")).toBe(true);
+    assert.deepStrictEqual(store.getPinned(), ["a", "dc", "dt", "dq"]);
+    assert.deepStrictEqual(store.getOpen(), []);
+    assert.strictEqual(store.isPinned("dc"), true);
 
     store.ensureOpen("m");
     store.ensureOpen("nope");
-    expect(store.getOpen()).toEqual(["m"]);
-    expect(store.list().tabs).toEqual(["a", "dc", "dt", "dq", "m"]);
+    assert.deepStrictEqual(store.getOpen(), ["m"]);
+    assert.deepStrictEqual(store.list().tabs, ["a", "dc", "dt", "dq", "m"]);
 
     store.pin("m");
-    expect(store.getPinned()).toEqual(["a", "dc", "dt", "dq", "m"]);
-    expect(store.getOpen()).toEqual([]);
+    assert.deepStrictEqual(store.getPinned(), ["a", "dc", "dt", "dq", "m"]);
+    assert.deepStrictEqual(store.getOpen(), []);
 
     store.reorder("m", "dc");
-    expect(store.getPinned()).toEqual(["a", "m", "dc", "dt", "dq"]);
+    assert.deepStrictEqual(store.getPinned(), ["a", "m", "dc", "dt", "dq"]);
 
     store.unpin("dt");
-    expect(store.getPinned()).toEqual(["a", "m", "dc", "dq"]);
+    assert.deepStrictEqual(store.getPinned(), ["a", "m", "dc", "dq"]);
 
     store.togglePin("s");
-    expect(store.isPinned("s")).toBe(true);
+    assert.strictEqual(store.isPinned("s"), true);
     store.togglePin("s");
-    expect(store.isPinned("s")).toBe(false);
+    assert.strictEqual(store.isPinned("s"), false);
 
     store.ensureOpen("t");
     store.close("t");
-    expect(store.getOpen()).toEqual([]);
+    assert.deepStrictEqual(store.getOpen(), []);
 
     // Rehydrates from storage and drops invalid keys.
     const reloaded = createViewTabStore({
       ...opts,
       validKeys: ["a", "m", "dc"],
     });
-    expect(reloaded.getPinned()).toEqual(["a", "m", "dc"]);
+    assert.deepStrictEqual(reloaded.getPinned(), ["a", "m", "dc"]);
 
     reloaded.reset();
-    expect(reloaded.getPinned()).toEqual(["a", "dc"]);
+    assert.deepStrictEqual(reloaded.getPinned(), ["a", "dc"]);
   });
 
   test("createViewTabStore degrades gracefully without localStorage or with bad JSON", () => {
@@ -220,9 +221,9 @@ describe("webx.tabs", () => {
       },
       defaults: ["a", "t"],
     });
-    expect(throwing.getPinned()).toEqual(["a", "t"]);
+    assert.deepStrictEqual(throwing.getPinned(), ["a", "t"]);
     throwing.pin("m");
-    expect(throwing.getPinned()).toEqual(["a", "t", "m"]);
+    assert.deepStrictEqual(throwing.getPinned(), ["a", "t", "m"]);
 
     const corruptStorage = makeStorage();
     corruptStorage.setItem("bad", "{not json");
@@ -231,6 +232,6 @@ describe("webx.tabs", () => {
       storageKey: "bad",
       defaults: ["a"],
     });
-    expect(corrupt.getPinned()).toEqual(["a"]);
+    assert.deepStrictEqual(corrupt.getPinned(), ["a"]);
   });
 });
