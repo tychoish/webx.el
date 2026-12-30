@@ -391,10 +391,11 @@ HREF sets the brand link target; TITLE sets its tooltip."
                                 (icon "◐") (controls-display "both")
                                 (theme "light") (font "serif")
                                 (theme-group t) (font-group t)
-                                (controls-group t))
+                                (controls-group t) extra)
   "Render a native `<details>' display-settings popover identified by ID.
 Exposes Theme (Light/Dark), Font (Serif/Sans), and Controls
-\(Icons/Labels/Both) radio groups styled by `webx-view-stylesheet'."
+\(Icons/Labels/Both) radio groups styled by `webx-view-stylesheet'.
+EXTRA appends optional app-specific toggle groups or controls."
   (webx-view--identity id)
   (let ((btn-checked (lambda (a b) (if (string= a b) "true" "false"))))
     `(details ((id . ,id) (class . "webx-display-menu"))
@@ -454,7 +455,8 @@ Exposes Theme (Light/Dark), Font (Serif/Sans), and Controls
                                             (data-webx-controls-choice . "both")
                                             (aria-checked . ,(funcall btn-checked controls-display "both"))
                                             (aria-pressed . ,(funcall btn-checked controls-display "both")))
-                                           "Both")))))))))
+                                           "Both")))))
+                   ,@(webx-view--children extra)))))
 
 (cl-defun webx-view-font-head (&key mono-only)
   "Return Google Fonts `<link>' dom nodes suitable for `:head-extra'.
@@ -586,6 +588,39 @@ readable without JavaScript; client controllers explicitly hide them."
      (".webx-display-options button[aria-checked=true]"
       (background . "var(--bg-tint)") (border-color . "var(--accent)")
       (color . "var(--accent)") (font-weight . "600"))
+     (".webx-display-toggle"
+      (display . "flex") (align-items . "center") (gap . "8px")
+      (font-size . "13px") (color . "var(--fg-main)")
+      (cursor . "pointer") (padding . "4px 2px") (min-height . "32px"))
+     (".webx-display-toggle input[type=checkbox]"
+      (min-height . "auto") (width . "16px") (height . "16px") (margin . "0"))
+     (".webx-toast-region"
+      (position . "fixed") (right . "16px") (bottom . "16px")
+      (z-index . "90") (display . "flex") (flex-direction . "column")
+      (gap . "8px") (max-width . "min(400px, calc(100vw - 32px))")
+      (pointer-events . "none"))
+     (".webx-toast"
+      (pointer-events . "auto") (display . "flex") (align-items . "flex-start")
+      (justify-content . "space-between") (gap . "10px")
+      (padding . "10px 14px") (border-radius . "8px")
+      (border . "1px solid var(--border)")
+      (background . "var(--bg-main)") (color . "var(--fg-main)")
+      (box-shadow . "0 8px 24px rgba(0,0,0,0.18)")
+      (font-size . "14px") (line-height . "1.4"))
+     (".webx-toast[data-kind=error]"
+      (border-color . "var(--danger)") (border-inline-start-width . "4px"))
+     (".webx-toast[data-kind=warning]"
+      (border-color . "var(--warning)") (border-inline-start-width . "4px"))
+     (".webx-toast[data-kind=success]"
+      (border-color . "var(--success)") (border-inline-start-width . "4px"))
+     (".webx-toast[data-kind=info]"
+      (border-color . "var(--accent)") (border-inline-start-width . "4px"))
+     (".webx-toast-dismiss"
+      (flex . "0 0 auto") (min-width . "28px") (min-height . "28px")
+      (padding . "0") (border . "0") (background . "transparent")
+      (color . "var(--fg-muted)") (font-size . "18px") (line-height . "1")
+      (cursor . "pointer"))
+     (".webx-toast-dismiss:hover" (color . "var(--fg-main)"))
      (".webx-metadata" (display . "grid")
      (grid-template-columns . "minmax(6rem, max-content) minmax(0, 1fr)")
      (gap . ".4rem 1rem") (padding . "1rem")

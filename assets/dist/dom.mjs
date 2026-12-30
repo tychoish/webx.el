@@ -1633,41 +1633,70 @@ function bindToggleGroup(buttons, attr, onChange, options) {
     let list = ((__eliscript_value_1) => __eliscript_truthy6(__eliscript_value_1) ? __eliscript_value_1 : [])(buttons);
     let opts = ((__eliscript_value_2) => __eliscript_truthy6(__eliscript_value_2) ? __eliscript_value_2 : {})(options);
     let useChecked = !!__eliscript_truthy6(opts["ariaChecked"]);
+    let allowDeselect = !!__eliscript_truthy6(opts["allowDeselect"]);
+    let defaultValue = opts["defaultValue"];
     let cleanups = [];
     let idx = 0;
     while (numericRelation("<", idx, (list ?? []).length)) {
       {
-        let btn = list[idx];
-        let handler = () => {
+        const __eliscript_value_3 = list[idx];
+        {
+          let btn = __eliscript_value_3;
           {
-            let value = btn["getAttribute"](attr);
-            let j = 0;
-            while (numericRelation("<", j, (list ?? []).length)) {
+            const __eliscript_value_4 = () => {
               {
-                let other = list[j];
-                let active = other === btn ? "true" : "false";
-                other["setAttribute"]("aria-pressed", active);
-                if (__eliscript_truthy6(useChecked)) {
-                  other["setAttribute"]("aria-checked", active);
+                const __eliscript_value_5 = btn["getAttribute"](attr);
+                {
+                  let rawVal = __eliscript_value_5;
+                  {
+                    const __eliscript_value_6 = btn["getAttribute"]("aria-pressed") === "true";
+                    {
+                      let wasActive = __eliscript_value_6;
+                      {
+                        const __eliscript_value_7 = ((__eliscript_value_8) => __eliscript_truthy6(__eliscript_value_8) ? rawVal === defaultValue : __eliscript_value_8)(defaultValue != null);
+                        {
+                          let isDefault = __eliscript_value_7;
+                          {
+                            let nextVal = __eliscript_truthy6(allowDeselect) && __eliscript_truthy6(wasActive) && !__eliscript_truthy6(isDefault) ? ((__eliscript_value_9) => __eliscript_truthy6(__eliscript_value_9) ? __eliscript_value_9 : "")(defaultValue) : rawVal;
+                            let j = 0;
+                            while (numericRelation("<", j, (list ?? []).length)) {
+                              {
+                                let other = list[j];
+                                let otherVal = other["getAttribute"](attr);
+                                let active = otherVal === nextVal ? "true" : "false";
+                                other["setAttribute"]("aria-pressed", active);
+                                if (__eliscript_truthy6(useChecked)) {
+                                  other["setAttribute"]("aria-checked", active);
+                                }
+                              }
+                              j = j + 1;
+                            }
+                            if (__eliscript_truthy6(onChange)) {
+                              return onChange(nextVal, btn);
+                            } else {
+                              return null;
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
-              j = j + 1;
-            }
-            if (__eliscript_truthy6(onChange)) {
-              return onChange(value, btn);
-            } else {
-              return null;
+            };
+            {
+              let handler = __eliscript_value_4;
+              btn["addEventListener"]("click", handler);
+              cleanups["push"](() => {
+                if (typeof btn.removeEventListener === "function") {
+                  return btn["removeEventListener"]("click", handler);
+                } else {
+                  return null;
+                }
+              });
             }
           }
-        };
-        btn["addEventListener"]("click", handler);
-        cleanups["push"](() => {
-          if (typeof btn.removeEventListener === "function") {
-            return btn["removeEventListener"]("click", handler);
-          } else {
-            return null;
-          }
-        });
+        }
       }
       idx = idx + 1;
     }
@@ -1683,11 +1712,75 @@ function bindToggleGroup(buttons, attr, onChange, options) {
     };
   }
 }
+function showToast(doc, message, options) {
+  {
+    const __eliscript_value_10 = ((__eliscript_value_11) => __eliscript_truthy6(__eliscript_value_11) ? __eliscript_value_11 : {})(options);
+    {
+      let opts = __eliscript_value_10;
+      {
+        const __eliscript_value_12 = ((__eliscript_value_13) => __eliscript_truthy6(__eliscript_value_13) ? __eliscript_value_13 : "info")(opts["kind"]);
+        {
+          let kind = __eliscript_value_12;
+          {
+            const __eliscript_value_14 = __eliscript_truthy6(opts.timeout != null) ? opts["timeout"] : kind === "error" || kind === "warning" ? 0 : 5000;
+            {
+              let timeout = __eliscript_value_14;
+              {
+                let region = ((__eliscript_value_15) => __eliscript_truthy6(__eliscript_value_15) ? doc["getElementById"]("webx-toast-region") : __eliscript_value_15)(doc);
+                let body = ((__eliscript_value_16) => __eliscript_truthy6(__eliscript_value_16) ? doc["body"] : __eliscript_value_16)(doc);
+                let win = ((__eliscript_value_17) => __eliscript_truthy6(__eliscript_value_17) ? doc["defaultView"] : __eliscript_value_17)(doc);
+                if (!__eliscript_truthy6(region)) {
+                  region = el(doc, "div", "webx-toast-region", null);
+                  region["setAttribute"]("id", "webx-toast-region");
+                  region["setAttribute"]("aria-live", "polite");
+                  if (__eliscript_truthy6(body)) {
+                    body["appendChild"](region);
+                  }
+                }
+                {
+                  let toast = el(doc, "div", "webx-toast", null);
+                  let text = el(doc, "span", "webx-toast-message", ((__eliscript_value_18) => __eliscript_truthy6(__eliscript_value_18) ? __eliscript_value_18 : "")(message));
+                  let close = el(doc, "button", "webx-toast-dismiss", "×");
+                  let timer = null;
+                  let dismiss = () => {
+                    if (__eliscript_truthy6(timer) && __eliscript_truthy6(win) && __eliscript_truthy6(win["clearTimeout"])) {
+                      win["clearTimeout"](timer);
+                      timer = null;
+                    }
+                    if (__eliscript_truthy6(toast["remove"])) {
+                      return toast["remove"]();
+                    } else {
+                      return null;
+                    }
+                  };
+                  toast["setAttribute"]("data-kind", kind);
+                  toast["setAttribute"]("role", kind === "error" ? "alert" : "status");
+                  close["setAttribute"]("type", "button");
+                  close["setAttribute"]("aria-label", "Dismiss notification");
+                  close["addEventListener"]("click", dismiss);
+                  toast["appendChild"](text);
+                  toast["appendChild"](close);
+                  if (__eliscript_truthy6(region)) {
+                    region["appendChild"](toast);
+                  }
+                  if (numericRelation(">", timeout, 0) && __eliscript_truthy6(win) && __eliscript_truthy6(win["setTimeout"])) {
+                    timer = win["setTimeout"](dismiss, timeout);
+                  }
+                  return { "element": toast, "dismiss": dismiss };
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
 function copyTextFallback(doc, text) {
   try {
     {
       let area = element(doc, "textarea", null);
-      let body = ((__eliscript_value_3) => __eliscript_truthy6(__eliscript_value_3) ? doc["body"] : __eliscript_value_3)(doc);
+      let body = ((__eliscript_value_19) => __eliscript_truthy6(__eliscript_value_19) ? doc["body"] : __eliscript_value_19)(doc);
       area["value"] = text;
       area["setAttribute"]("readonly", "");
       area["setAttribute"]("aria-hidden", "true");
@@ -1697,8 +1790,8 @@ function copyTextFallback(doc, text) {
         area["style"]["pointerEvents"] = "none";
       }
       if (!(__eliscript_truthy6(body) && __eliscript_truthy6(body["append"]))) {
-        ((__eliscript_value_4) => {
-          throw __eliscript_value_4;
+        ((__eliscript_value_20) => {
+          throw __eliscript_value_20;
         })(new globalThis.Error("Document body unavailable"));
       }
       body["append"](area);
@@ -1719,17 +1812,17 @@ function copyTextFallback(doc, text) {
 }
 function copyText(doc, text) {
   {
-    const __eliscript_value_5 = ((__eliscript_value_6) => __eliscript_truthy6(__eliscript_value_6) ? doc["defaultView"] : __eliscript_value_6)(doc);
+    const __eliscript_value_21 = ((__eliscript_value_22) => __eliscript_truthy6(__eliscript_value_22) ? doc["defaultView"] : __eliscript_value_22)(doc);
     {
-      let win = __eliscript_value_5;
+      let win = __eliscript_value_21;
       {
-        const __eliscript_value_7 = ((__eliscript_value_8) => __eliscript_truthy6(__eliscript_value_8) ? __eliscript_value_8 : typeof navigator !== "undefined" ? navigator : null)(((__eliscript_value_9) => __eliscript_truthy6(__eliscript_value_9) ? win["navigator"] : __eliscript_value_9)(win));
+        const __eliscript_value_23 = ((__eliscript_value_24) => __eliscript_truthy6(__eliscript_value_24) ? __eliscript_value_24 : typeof navigator !== "undefined" ? navigator : null)(((__eliscript_value_25) => __eliscript_truthy6(__eliscript_value_25) ? win["navigator"] : __eliscript_value_25)(win));
         {
-          let nav = __eliscript_value_7;
+          let nav = __eliscript_value_23;
           {
-            const __eliscript_value_10 = ((__eliscript_value_11) => __eliscript_truthy6(__eliscript_value_11) ? nav["clipboard"] : __eliscript_value_11)(nav);
+            const __eliscript_value_26 = ((__eliscript_value_27) => __eliscript_truthy6(__eliscript_value_27) ? nav["clipboard"] : __eliscript_value_27)(nav);
             {
-              let clip = __eliscript_value_10;
+              let clip = __eliscript_value_26;
               if (__eliscript_truthy6(clip) && __eliscript_truthy6(clip["writeText"])) {
                 return clip["writeText"](text)["catch"]((_err) => {
                   return copyTextFallback(doc, text);
@@ -1748,8 +1841,9 @@ export {
   bindToggleGroup,
   copyText,
   el,
-  element
+  element,
+  showToast
 };
 
-//# debugId=59487116FE965B9764756E2164756E21
+//# debugId=757E3B55CA97D34464756E2164756E21
 //# sourceMappingURL=dom.mjs.map

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bindToggleGroup, copyText, el, element } from "../../assets/dist/dom.mjs";
+import { bindToggleGroup, copyText, el, element, showToast } from "../../assets/dist/dom.mjs";
 
 function makeFakeNode(tag, attrs = {}) {
   const attrMap = { ...attrs };
@@ -87,6 +87,68 @@ describe("webx.dom", () => {
     btnA.click();
     expect(changes.length).toBe(2);
     expect(btnB.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("bindToggleGroup supports allowDeselect restoring defaultValue", () => {
+    const btnAll = makeFakeNode("button", { "data-filter": "all", "aria-pressed": "true" });
+    const btnTodo = makeFakeNode("button", { "data-filter": "todo", "aria-pressed": "false" });
+    const changes = [];
+    bindToggleGroup(
+      [btnAll, btnTodo],
+      "data-filter",
+      (val) => changes.push(val),
+      { allowDeselect: true, defaultValue: "all" },
+    );
+
+    btnTodo.click();
+    expect(changes).toEqual(["todo"]);
+    expect(btnTodo.getAttribute("aria-pressed")).toBe("true");
+    expect(btnAll.getAttribute("aria-pressed")).toBe("false");
+
+    btnTodo.click();
+    expect(changes).toEqual(["todo", "all"]);
+    expect(btnTodo.getAttribute("aria-pressed")).toBe("false");
+    expect(btnAll.getAttribute("aria-pressed")).toBe("true");
+
+    btnAll.click();
+    expect(changes).toEqual(["todo", "all", "all"]);
+    expect(btnAll.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("showToast creates accessible toast region and dismisses", () => {
+    const nodesById = {};
+    const bodyChildren = [];
+    const makeRichNode = (tag) => {
+      const node = makeFakeNode(tag);
+      node.children = [];
+      node.appendChild = (child) => {
+        node.children.push(child);
+        if (child.getAttribute("id")) nodesById[child.getAttribute("id")] = child;
+      };
+      node.remove = () => {
+        node.removed = true;
+      };
+      return node;
+    };
+    const doc = {
+      body: {
+        appendChild(child) {
+          bodyChildren.push(child);
+          if (child.getAttribute("id")) nodesById[child.getAttribute("id")] = child;
+        },
+      },
+      getElementById(id) {
+        return nodesById[id] || null;
+      },
+      createElement: makeRichNode,
+    };
+    const t = showToast(doc, "Agenda cancelled", { kind: "error" });
+    expect(bodyChildren.length).toBe(1);
+    expect(t.element.getAttribute("role")).toBe("alert");
+    expect(t.element.getAttribute("data-kind")).toBe("error");
+    expect(t.element.children[0].textContent).toBe("Agenda cancelled");
+    t.element.children[1].click();
+    expect(t.element.removed).toBe(true);
   });
 
   test("copyText uses clipboard API and falls back to execCommand", async () => {

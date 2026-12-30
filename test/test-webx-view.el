@@ -253,7 +253,17 @@
     (should (string-search ".webx-tab-bar--bottom" css))
     (should (string-search "safe-area-inset-bottom" css))
     (should (string-search ".webx-empty-state" css))
-    (should (string-search ".webx-section-header" css))))
+    (should (string-search ".webx-section-header" css))
+    (should (string-search ".webx-toast-region" css))
+    (should (string-search ".webx-display-toggle" css))
+    (let ((menu-html (webx-dom-render
+                      (webx-display-menu
+                       :id "disp"
+                       :extra '(label ((class . "webx-display-toggle"))
+                                      (input ((type . "checkbox")))
+                                      "Show details")))))
+      (should (string-search "Show details" menu-html))
+      (should (string-search "webx-display-toggle" menu-html)))))
 
 (provide 'test-webx-view)
 ;;; test-webx-view.el ends here
