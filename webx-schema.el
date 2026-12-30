@@ -205,14 +205,17 @@ numbers (with numeric equality between integers and floats)."
       (setf (map-elt tbl (car pair)) (cdr pair)))
     tbl))
 
+(defun webx-schema--scalar-p (value)
+  "Return non-nil when VALUE is a JSON scalar (`:null', bool, num, str)."
+  (or (eq value :null) (eq value :false) (eq value t)
+      (numberp value) (stringp value)))
+
 (defun webx-schema--normalize-value (value depth)
   "Recursively normalize arbitrary JSON VALUE up to DEPTH."
   (when (> depth webx-schema-max-depth)
     (user-error "JSON value exceeds max depth %d" webx-schema-max-depth))
   (cond
-   ((or (eq value :null) (eq value :false) (eq value t)
-        (numberp value) (stringp value))
-    value)
+   ((webx-schema--scalar-p value) value)
    ((null value) :null)
    ((vectorp value)
     (vconcat (seq-map (lambda (el)
@@ -258,38 +261,58 @@ numbers (with numeric equality between integers and floats)."
                 webx-schema-ref-prefix ref))
   ref)
 
-(defun webx-schema--normalize-keyword (key val depth)
-  "Normalize single schema keyword KEY with VAL at DEPTH."
-  (unless (member key webx-schema-supported-keywords)
-    (user-error "Unsupported JSON Schema keyword: %s" key))
+(defun webx-schema--normalize-props (val depth)
+  "Normalize object `properties' map VAL at DEPTH."
+  (when (and val (not (webx-schema--object-p val)))
+    (user-error "Schema properties must be an object: %S" val))
+  (let ((out (webx-schema--empty-object)))
+    (dolist (pair (webx-schema--object-entries val))
+      (setf (map-elt out (car pair))
+            (webx-schema--normalize-node (cdr pair) (1+ depth))))
+    out))
+
+(defun webx-schema--normalize-string-list (val)
+  "Normalize schema `required' string array VAL."
+  (unless (or (null val) (vectorp val) (listp val))
+    (user-error "Schema required must be an array: %S" val))
+  (vconcat (seq-map (lambda (item)
+                      (if (stringp item)
+                          item
+                        (user-error "Schema required entry must be string: %S"
+                                    item)))
+                    val)))
+
+(defun webx-schema--normalize-addl-props (val depth)
+  "Normalize `additionalProperties' boolean or schema VAL at DEPTH."
+  (cond
+   ((or (eq val t) (eq val :false)) val)
+   ((null val) :false)
+   ((webx-schema--object-p val) (webx-schema--normalize-node val (1+ depth)))
+   (t (user-error "Invalid additionalProperties value: %S" val))))
+
+(defun webx-schema--normalize-array-keyword (key val depth)
+  "Normalize array-valued schema keyword KEY with VAL at DEPTH."
   (pcase key
-    ("$ref" (webx-schema--normalize-ref val))
-    ("type" (webx-schema--normalize-type-spec val))
-    ("properties"
-     (when (and val (not (webx-schema--object-p val)))
-       (user-error "Schema properties must be an object: %S" val))
-     (let ((out (webx-schema--empty-object)))
-       (dolist (pair (webx-schema--object-entries val))
-         (setf (map-elt out (car pair))
-               (webx-schema--normalize-node (cdr pair) (1+ depth))))
-       out))
-    ("required"
-     (unless (or (null val) (vectorp val) (listp val))
-       (user-error "Schema required must be an array: %S" val))
-     (vconcat (seq-map (lambda (item)
-                         (if (stringp item)
-                             item
-                           (user-error "Schema required entry must be string: %S"
-                                       item)))
+    ("required" (webx-schema--normalize-string-list val))
+    ("enum"
+     (unless (and (or (vectorp val) (listp val)) (> (length val) 0))
+       (user-error "Schema enum must be a non-empty array"))
+     (vconcat (seq-map (lambda (el) (webx-schema--normalize-value el (1+ depth)))
                        val)))
-    ("additionalProperties"
-     (cond
-      ((or (eq val t) (eq val :false)) val)
-      ((null val) :false)
-      ((webx-schema--object-p val)
-       (webx-schema--normalize-node val (1+ depth)))
-      (t (user-error "Invalid additionalProperties value: %S" val))))
-    ("items" (webx-schema--normalize-node val (1+ depth)))
+    ("examples"
+     (unless (or (null val) (vectorp val) (listp val))
+       (user-error "Schema examples must be an array"))
+     (vconcat (seq-map (lambda (el) (webx-schema--normalize-value el (1+ depth)))
+                       val)))
+    (_
+     (unless (and (or (vectorp val) (listp val)) (> (length val) 0))
+       (user-error "Schema %s must be a non-empty array" key))
+     (vconcat (seq-map (lambda (sub) (webx-schema--normalize-node sub (1+ depth)))
+                       val)))))
+
+(defun webx-schema--normalize-scalar-keyword (key val)
+  "Normalize scalar-constrained schema keyword KEY with VAL."
+  (pcase key
     ((or "minItems" "maxItems" "minLength" "maxLength")
      (unless (and (integerp val) (>= val 0))
        (user-error "Schema %s must be a non-negative integer: %S" key val))
@@ -298,33 +321,28 @@ numbers (with numeric equality between integers and floats)."
      (unless (numberp val)
        (user-error "Schema %s must be a number: %S" key val))
      val)
-    ("enum"
-     (unless (and (or (vectorp val) (listp val)) (> (length val) 0))
-       (user-error "Schema enum must be a non-empty array"))
-     (vconcat (seq-map (lambda (el)
-                         (webx-schema--normalize-value el (1+ depth)))
-                       val)))
-    ("const" (webx-schema--normalize-value val (1+ depth)))
-    ((or "oneOf" "anyOf" "allOf")
-     (unless (and (or (vectorp val) (listp val)) (> (length val) 0))
-       (user-error "Schema %s must be a non-empty array" key))
-     (vconcat (seq-map (lambda (sub)
-                         (webx-schema--normalize-node sub (1+ depth)))
-                       val)))
     ((or "deprecated" "readOnly" "writeOnly")
      (if (or (eq val :false) (null val)) :false t))
-    ((or "title" "description" "format")
+    (_
      (unless (stringp val)
        (user-error "Schema %s must be a string: %S" key val))
-     val)
-    ("examples"
-     (unless (or (null val) (vectorp val) (listp val))
-       (user-error "Schema examples must be an array"))
-     (vconcat (seq-map (lambda (el)
-                         (webx-schema--normalize-value el (1+ depth)))
-                       val)))
-    ((or "default" "example")
-     (webx-schema--normalize-value val (1+ depth)))))
+     val)))
+
+(defun webx-schema--normalize-keyword (key val depth)
+  "Normalize single schema keyword KEY with VAL at DEPTH."
+  (unless (member key webx-schema-supported-keywords)
+    (user-error "Unsupported JSON Schema keyword: %s" key))
+  (pcase key
+    ("$ref" (webx-schema--normalize-ref val))
+    ("type" (webx-schema--normalize-type-spec val))
+    ("properties" (webx-schema--normalize-props val depth))
+    ("additionalProperties" (webx-schema--normalize-addl-props val depth))
+    ("items" (webx-schema--normalize-node val (1+ depth)))
+    ((or "required" "enum" "examples" "oneOf" "anyOf" "allOf")
+     (webx-schema--normalize-array-keyword key val depth))
+    ((or "const" "default" "example")
+     (webx-schema--normalize-value val (1+ depth)))
+    (_ (webx-schema--normalize-scalar-keyword key val))))
 
 (defun webx-schema--normalize-node (schema depth)
   "Normalize schema object SCHEMA at DEPTH into a hash table."

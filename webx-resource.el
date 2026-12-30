@@ -37,6 +37,29 @@
                     (if (symbolp base-name) (symbol-name base-name) base-name)
                     (substring (symbol-name operation) 1)))))
 
+(defun webx-resource--base-responses (operation item-schema list-schema)
+  "Return default OpenAPI response alist for CRUD OPERATION."
+  (pcase operation
+    (:list
+     `(("200" . (:description "OK"
+                 ,@(when list-schema
+                     `(:content (("application/json" .
+                                  (:schema ,list-schema)))))))))
+    (:create
+     `(("201" . (:description "Created"
+                 ,@(when item-schema
+                     `(:content (("application/json" .
+                                  (:schema ,item-schema)))))))))
+    (:delete
+     '(("204" . (:description "No Content"))
+       ("404" . (:description "Not Found"))))
+    ((or :get :replace :update)
+     `(("200" . (:description "OK"
+                 ,@(when item-schema
+                     `(:content (("application/json" .
+                                  (:schema ,item-schema)))))))
+       ("404" . (:description "Not Found"))))))
+
 (defun webx-resource--build-responses (operation oa authorize)
   "Build OpenAPI response alist for CRUD OPERATION from OA options."
   (let* ((item-schema (plist-get oa :item-schema))
@@ -44,27 +67,7 @@
                           (when item-schema
                             `(:type "array" :items ,item-schema))))
          (errors (plist-get oa :errors))
-         (base
-          (pcase operation
-            (:list
-             `(("200" . (:description "OK"
-                         ,@(when list-schema
-                             `(:content (("application/json" .
-                                          (:schema ,list-schema)))))))))
-            (:create
-             `(("201" . (:description "Created"
-                         ,@(when item-schema
-                             `(:content (("application/json" .
-                                          (:schema ,item-schema)))))))))
-            (:delete
-             '(("204" . (:description "No Content"))
-               ("404" . (:description "Not Found"))))
-            ((or :get :replace :update)
-             `(("200" . (:description "OK"
-                         ,@(when item-schema
-                             `(:content (("application/json" .
-                                          (:schema ,item-schema)))))))
-               ("404" . (:description "Not Found")))))))
+         (base (webx-resource--base-responses operation item-schema list-schema)))
     (when authorize
       (unless (assoc "403" base)
         (setq base (append base '(("403" . (:description "Forbidden"
@@ -77,6 +80,13 @@
         (setq base (append base (list err)))))
     base))
 
+(defun webx-resource--request-schema (operation oa)
+  "Return the request-body schema for CRUD OPERATION in OA, or nil."
+  (pcase operation
+    (:create (plist-get oa :create-schema))
+    ((or :replace :update) (plist-get oa :update-schema))
+    (_ nil)))
+
 (defun webx-resource--build-openapi-meta (operation method path member oa authorize op-name)
   "Return OpenAPI metadata plist for one generated resource route."
   (let* ((id-param (or (plist-get oa :id-parameter)
@@ -85,10 +95,7 @@
          (params (append (when member (list id-param))
                          (when (eq operation :list)
                            (plist-get oa :list-parameters))))
-         (req-schema (pcase operation
-                       (:create (plist-get oa :create-schema))
-                       ((or :replace :update) (plist-get oa :update-schema))
-                       (_ nil)))
+         (req-schema (webx-resource--request-schema operation oa))
          (rb (when req-schema
                `(:required t
                  :content (("application/json" . (:schema ,req-schema))))))
@@ -176,7 +183,7 @@ OPENAPI optionally attaches a plist of OpenAPI metadata and retains a
     (user-error "Resource writes require an authorization function"))
   (when (and authorize (not (functionp authorize)))
     (user-error "Resource authorization must be a function"))
-  (when (and openapi (not (and (listp openapi) (cl-evenp (length openapi)))))
+  (when (and openapi (not (webx--plist-p openapi)))
     (user-error "Resource :openapi option must be a plist"))
   (let ((base-name (or name (plist-get openapi :operation-prefix))))
     (delq nil

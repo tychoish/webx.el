@@ -70,6 +70,31 @@ own sanitization and authorization.  ORIGIN optionally labels the source."
          (list content))
         (t (delq nil (copy-sequence content)))))
 
+(defun webx-view--metadata-body (fields presentation)
+  "Render metadata FIELDS in PRESENTATION (`definition-list' or `yaml')."
+  (pcase presentation
+    ('yaml
+     `(pre ((class . "webx-metadata webx-metadata--yaml"))
+           ,(mapconcat
+             (lambda (field)
+               (format "%s: %s"
+                       (car field)
+                       (cond
+                        ((null (cdr field)) "null")
+                        ((or (eq (cdr field) :json-false)
+                             (eq (cdr field) :false)) "false")
+                        ((eq (cdr field) :null) "null")
+                        (t (format "%s" (cdr field))))))
+             fields "\n")))
+    ('definition-list
+     `(dl ((class . "webx-metadata"))
+          ,@(mapcan
+             (lambda (field)
+               `((dt nil ,(format "%s" (car field)))
+                 (dd nil ,(webx-view--format-scalar (cdr field)))))
+             fields)))
+    (_ (user-error "Unsupported metadata presentation: %S" presentation))))
+
 (cl-defun webx-metadata (fields &key summary (open t) (presentation 'definition-list))
   "Present ordered FIELDS as labeled metadata, omitting an empty group.
 FIELDS is an alist of display names and scalar values.  Strings are text,
@@ -79,30 +104,7 @@ becomes an em dash.  PRESENTATION is `definition-list' (default) or
 SUMMARY adds a native disclosure, initially expanded when OPEN is non-nil.
 Keep domain extraction and formatting outside this component."
   (when fields
-    (let ((body
-           (pcase presentation
-             ('yaml
-              `(pre ((class . "webx-metadata webx-metadata--yaml"))
-                    ,(mapconcat
-                      (lambda (field)
-                        (format "%s: %s"
-                                (car field)
-                                (cond
-                                 ((null (cdr field)) "null")
-                                 ((or (eq (cdr field) :json-false)
-                                      (eq (cdr field) :false)) "false")
-                                 ((eq (cdr field) :null) "null")
-                                 (t (format "%s" (cdr field))))))
-                      fields "\n")))
-             ('definition-list
-              `(dl ((class . "webx-metadata"))
-                   ,@(mapcan
-                      (lambda (field)
-                        `((dt nil ,(format "%s" (car field)))
-                          (dd nil ,(webx-view--format-scalar (cdr field)))))
-                      fields)))
-             (_ (user-error "Unsupported metadata presentation: %S"
-                            presentation)))))
+    (let ((body (webx-view--metadata-body fields presentation)))
       (if summary
           `(details ,(when open '((open . "open")))
                     (summary nil ,summary) ,body)
@@ -183,21 +185,24 @@ interpreted as markup; wrap pre-sanitized imported HTML explicitly with
 
 (defun webx-view--key-string (key)
   "Validate and convert component KEY symbol/string to an HTML ID token."
-  (let ((str (cond
-              ((stringp key) key)
-              ((keywordp key) (substring (symbol-name key) 1))
-              ((symbolp key) (symbol-name key))
-              (t (user-error "Component key must be a string or symbol: %S" key)))))
+  (let ((str (webx-http--symbol-or-string-name key)))
+    (unless str
+      (user-error "Component key must be a string or symbol: %S" key))
     (webx-view--identity str)))
+
+(defun webx-view--resolve-link-target (href operation params query registry)
+  "Return raw URL string from HREF or OPERATION/PARAMS/QUERY."
+  (cond
+   (operation
+    (webx-http-operation-url
+     (webx-view--resolve-operation operation registry) params query))
+   (href href)
+   (t (user-error "Expected :href or :operation"))))
 
 (defun webx-view--normalize-url (href operation params query prefix registry)
   "Compute target URL from HREF or OPERATION/PARAMS/QUERY."
-  (let ((base (cond
-               (operation
-                (let ((op (webx-view--resolve-operation operation registry)))
-                  (webx-http-operation-url op params query)))
-               (href href)
-               (t (user-error "Expected :href or :operation")))))
+  (let ((base (webx-view--resolve-link-target
+               href operation params query registry)))
     (if (and prefix (string-prefix-p "/" base) (not (string-prefix-p prefix base)))
         (concat (string-remove-suffix "/" prefix) base)
       base)))
@@ -239,6 +244,49 @@ When SUBMIT is non-nil, render a submit button inside the enclosing form."
                               (when title (cons 'title title))))))
       `(button ,attrs ,label))))
 
+(defun webx-view--field-errors-list (field name form-errors)
+  "Return merged list of error strings for FIELD NAME."
+  (let* ((direct (webx-view--field-errors field))
+         (mapped (cdr (seq-find (lambda (p)
+                                  (equal (webx-view--key-string (car p)) name))
+                                form-errors)))
+         (direct-list (if (listp direct) direct (list direct))))
+    (delq nil (append direct-list (when mapped (list mapped))))))
+
+(defun webx-view--field-input-attrs (field id name type-str val-str describedby all-errs)
+  "Build HTML attribute alist for FIELD control."
+  (delq nil
+        (list (cons 'id id)
+              (cons 'name name)
+              (unless (string= type-str "textarea") (cons 'type type-str))
+              (unless (string= type-str "textarea") (cons 'value val-str))
+              (when-let* ((ph (webx-view--field-placeholder field)))
+                (cons 'placeholder ph))
+              (when-let* ((ac (webx-view--field-autocomplete field)))
+                (cons 'autocomplete ac))
+              (when (webx-view--field-required field) '(required . "required"))
+              (when (webx-view--field-disabled field) '(disabled . "disabled"))
+              (when (webx-view--field-readonly field) '(readonly . "readonly"))
+              (when describedby
+                (cons 'aria-describedby (string-join describedby " ")))
+              (when all-errs '(aria-invalid . "true")))))
+
+(defun webx-view--render-field-control (type-str input-attrs val-str options)
+  "Render textarea, select, or input control for TYPE-STR."
+  (cond
+   ((string= type-str "textarea") `(textarea ,input-attrs ,val-str))
+   ((string= type-str "select")
+    `(select ,(seq-remove (lambda (a) (memq (car a) '(type value))) input-attrs)
+             ,@(seq-map (lambda (opt)
+                          (let ((oval (format "%s" (car opt))))
+                            `(option ,(delq nil
+                                            (list (cons 'value oval)
+                                                  (when (equal oval val-str)
+                                                    '(selected . "selected"))))
+                                     ,(format "%s" (cdr opt)))))
+                        options)))
+   (t `(input ,input-attrs))))
+
 (defun webx-view--render-field (field form-key form-errors)
   "Render deferred FIELD descriptor scoped under FORM-KEY with FORM-ERRORS."
   (let* ((name (webx-view--field-name field))
@@ -249,61 +297,24 @@ When SUBMIT is non-nil, render a submit button inside the enclosing form."
                            name)))
          (type (webx-view--field-type field))
          (type-str (if (symbolp type) (symbol-name type) type))
-         (label (webx-view--field-label field))
          (val (webx-view--field-value field))
          (val-str (if (null val) "" (format "%s" val)))
          (desc (webx-view--field-description field))
-         (direct-errs (webx-view--field-errors field))
-         (mapped-err (cdr (seq-find (lambda (p)
-                                      (equal (webx-view--key-string (car p)) name))
-                                    form-errors)))
-         (all-errs (delq nil (append (if (listp direct-errs)
-                                         direct-errs
-                                       (list direct-errs))
-                                     (when mapped-err (list mapped-err)))))
+         (all-errs (webx-view--field-errors-list field name form-errors))
          (desc-id (when desc (concat id "-desc")))
          (err-id (when all-errs (concat id "-err")))
          (describedby (delq nil (list desc-id err-id)))
-         (input-attrs
-          (delq nil
-                (list (cons 'id id)
-                      (cons 'name name)
-                      (unless (string= type-str "textarea")
-                        (cons 'type type-str))
-                      (unless (string= type-str "textarea")
-                        (cons 'value val-str))
-                      (when (webx-view--field-placeholder field)
-                        (cons 'placeholder (webx-view--field-placeholder field)))
-                      (when (webx-view--field-autocomplete field)
-                        (cons 'autocomplete (webx-view--field-autocomplete field)))
-                      (when (webx-view--field-required field) '(required . "required"))
-                      (when (webx-view--field-disabled field) '(disabled . "disabled"))
-                      (when (webx-view--field-readonly field) '(readonly . "readonly"))
-                      (when describedby
-                        (cons 'aria-describedby (string-join describedby " ")))
-                      (when all-errs '(aria-invalid . "true"))))))
+         (input-attrs (webx-view--field-input-attrs
+                       field id name type-str val-str describedby all-errs)))
     (if (or (webx-view--field-hidden field) (string= type-str "hidden"))
         `(input ((type . "hidden") (id . ,id) (name . ,name) (value . ,val-str)))
-      (let* ((classes (if (webx-view--field-class field)
-                          (concat "webx-field " (webx-view--field-class field))
-                        "webx-field"))
-             (control (cond
-                       ((string= type-str "textarea")
-                        `(textarea ,input-attrs ,val-str))
-                       ((string= type-str "select")
-                        `(select ,(seq-remove (lambda (a) (memq (car a) '(type value)))
-                                              input-attrs)
-                                 ,@(seq-map
-                                    (lambda (opt)
-                                      (let* ((oval (format "%s" (car opt)))
-                                             (olabel (format "%s" (cdr opt)))
-                                             (sel (equal oval val-str)))
-                                        `(option ,(delq nil
-                                                        (list (cons 'value oval)
-                                                              (when sel '(selected . "selected"))))
-                                                 ,olabel)))
-                                    (webx-view--field-options field))))
-                       (t `(input ,input-attrs)))))
+      (let ((classes (if (webx-view--field-class field)
+                         (concat "webx-field " (webx-view--field-class field))
+                       "webx-field"))
+            (label (webx-view--field-label field))
+            (control (webx-view--render-field-control
+                      type-str input-attrs val-str
+                      (webx-view--field-options field))))
         `(div ((class . ,classes))
               ,@(when label `((label ((for . ,id)) ,label)))
               ,control
@@ -345,6 +356,21 @@ NAME.  Pass `:form-key' explicitly to render standalone."
        (t (push child out))))
     (nreverse out)))
 
+(defun webx-view--form-action (spec action prefix)
+  "Compute form action attribute from SPEC, ACTION, and optional PREFIX."
+  (let ((raw (or (plist-get spec :action) action "")))
+    (if (and prefix (string-prefix-p "/" raw) (not (string-prefix-p prefix raw)))
+        (concat (string-remove-suffix "/" prefix) raw)
+      raw)))
+
+(defun webx-view--form-method (spec method)
+  "Compute validated lowercase form method from SPEC or METHOD."
+  (let ((eff (or (plist-get spec :method)
+                 (if method (downcase (format "%s" method)) "get"))))
+    (unless (member eff '("get" "post"))
+      (user-error "Native HTML forms support only GET and POST, got: %s" eff))
+    eff))
+
 (cl-defun webx-form (&key key operation params prefix registry action method
                           enctype label role errors field-errors children
                           class)
@@ -358,40 +384,31 @@ fail validation."
   (let* ((form-key (webx-view--key-string key))
          (op (when operation (webx-view--resolve-operation operation registry)))
          (spec (when op (webx-http-form-spec op params)))
-         (eff-action (let ((a (or (plist-get spec :action) action "")))
-                       (if (and prefix (string-prefix-p "/" a)
-                                (not (string-prefix-p prefix a)))
-                           (concat (string-remove-suffix "/" prefix) a)
-                         a)))
-         (eff-method (or (plist-get spec :method)
-                         (if method (downcase (format "%s" method)) "get")))
+         (eff-action (webx-view--form-action spec action prefix))
+         (eff-method (webx-view--form-method spec method))
          (eff-enctype (or (plist-get spec :enctype) enctype))
-         (seen-fields (make-hash-table :test #'equal)))
-    (when (and webx-view--form-keys (map-elt webx-view--form-keys form-key))
-      (user-error "Duplicate form key in page: %s" form-key))
-    (when webx-view--form-keys
-      (setf (map-elt webx-view--form-keys form-key) t))
-    (unless (member eff-method '("get" "post"))
-      (user-error "Native HTML forms support only GET and POST, got: %s"
-                  eff-method))
-    (let* ((resolved (webx-view--resolve-form-children
-                      children form-key field-errors seen-fields))
-           (form-errs (when errors
-                        (if (listp errors) errors (list errors))))
-           (classes (if class (concat "webx-form " class) "webx-form"))
-           (attrs (delq nil
-                        (list (cons 'id form-key)
-                              (cons 'class classes)
-                              (cons 'action eff-action)
-                              (cons 'method eff-method)
-                              (when eff-enctype (cons 'enctype eff-enctype))
-                              (when label (cons 'aria-label label))
-                              (when role (cons 'role role))))))
-      `(form ,attrs
-             ,@(when form-errs
-                 `((div ((class . "webx-form-errors") (role . "alert"))
-                        (ul nil ,@(seq-map (lambda (e) `(li nil ,e)) form-errs)))))
-             ,@resolved))))
+         (resolved (webx-view--resolve-form-children
+                    children form-key field-errors
+                    (make-hash-table :test #'equal)))
+         (form-errs (when errors (if (listp errors) errors (list errors))))
+         (classes (if class (concat "webx-form " class) "webx-form"))
+         (attrs (delq nil
+                      (list (cons 'id form-key)
+                            (cons 'class classes)
+                            (cons 'action eff-action)
+                            (cons 'method eff-method)
+                            (when eff-enctype (cons 'enctype eff-enctype))
+                            (when label (cons 'aria-label label))
+                            (when role (cons 'role role))))))
+    `(form ,attrs
+           ,@(when form-errs
+               `((div ((class . "webx-form-errors") (role . "alert"))
+                      (ul nil ,@(seq-map (lambda (e) `(li nil ,e)) form-errs)))))
+           ,@resolved)))
+
+(defun webx-view--section-heading-p (title identifier subtitle actions count)
+  "Return non-nil when any section heading field is present."
+  (or title identifier subtitle actions (not (null count))))
 
 (cl-defun webx-section (&key id title identifier count (level 2) subtitle actions
                              body children class)
@@ -401,27 +418,49 @@ fail validation."
          (attrs (delq nil (list (when id (cons 'id id))
                                 (cons 'class classes))))
          (content (webx-view--children (or children body)))
-         (heading (when (or title identifier subtitle actions (not (null count)))
-                    (let* ((tag (intern (format "h%d" (max 1 (min 6 level))))))
-                      `(div ((class . "webx-section-header"))
-                            (div ((class . "webx-section-heading"))
-                                 (,tag ((class . "webx-section-title"))
-                                       ,@(when identifier
-                                           `((span ((class . "webx-identifier"))
-                                                   ,identifier) " "))
-                                       ,(or title ""))
-                                 ,@(when (not (null count))
-                                     `((span ((class . "webx-badge webx-section-count"))
-                                             ,(format "%s" count))))
-                                 ,@(when subtitle
-                                     `((p ((class . "webx-section-subtitle"))
-                                          ,subtitle))))
-                            ,@(when actions
-                                `((div ((class . "webx-section-actions"))
-                                       ,@(webx-view--children actions)))))))))
+         (tag (intern (format "h%d" (max 1 (min 6 level)))))
+         (heading (when (webx-view--section-heading-p
+                         title identifier subtitle actions count)
+                    `(div ((class . "webx-section-header"))
+                          (div ((class . "webx-section-heading"))
+                               (,tag ((class . "webx-section-title"))
+                                     ,@(when identifier
+                                         `((span ((class . "webx-identifier"))
+                                                 ,identifier) " "))
+                                     ,(or title ""))
+                               ,@(when (not (null count))
+                                   `((span ((class . "webx-badge webx-section-count"))
+                                           ,(format "%s" count))))
+                               ,@(when subtitle
+                                   `((p ((class . "webx-section-subtitle"))
+                                        ,subtitle))))
+                          ,@(when actions
+                              `((div ((class . "webx-section-actions"))
+                                     ,@(webx-view--children actions))))))))
     `(section ,attrs
               ,@(when heading (list heading))
               ,@content)))
+
+(defun webx-view--collection-item
+    (item key title identifier description href operation params query prefix registry)
+  "Render a single collection list item for ITEM."
+  (let* ((item-id (when key (funcall key item)))
+         (item-title (if title (funcall title item) (format "%s" item)))
+         (item-ident (when identifier (funcall identifier item)))
+         (item-desc (when description (funcall description item)))
+         (item-href (when href (funcall href item)))
+         (item-params (when params (funcall params item)))
+         (item-query (when query (funcall query item)))
+         (url (when (or operation item-href)
+                (webx-view--normalize-url
+                 item-href operation item-params item-query prefix registry)))
+         (li-attrs (when item-id `((id . ,(format "%s" item-id))))))
+    `(li ,li-attrs
+         ,@(when item-ident
+             `((span ((class . "webx-identifier")) ,item-ident) " "))
+         ,(if url `(a ((href . ,url)) ,item-title) `(span nil ,item-title))
+         ,@(when item-desc
+             `((p ((class . "webx-collection-desc")) ,item-desc))))))
 
 (cl-defun webx-collection (&key id items key title identifier description href
                                 operation params query prefix registry
@@ -437,31 +476,11 @@ item's URL is derived from the operation descriptor and PARAMS."
            (attrs (delq nil (list (when id (cons 'id id))
                                   (cons 'class classes)))))
       `(ul ,attrs
-           ,@(seq-map
-              (lambda (item)
-                (let* ((item-id (when key (funcall key item)))
-                       (item-title (if title (funcall title item)
-                                     (format "%s" item)))
-                       (item-ident (when identifier (funcall identifier item)))
-                       (item-desc (when description (funcall description item)))
-                       (item-href (when href (funcall href item)))
-                       (item-params (when params (funcall params item)))
-                       (item-query (when query (funcall query item)))
-                       (url (when (or operation item-href)
-                              (webx-view--normalize-url
-                               item-href operation item-params item-query
-                               prefix registry)))
-                       (li-attrs (when item-id
-                                   `((id . ,(format "%s" item-id))))))
-                  `(li ,li-attrs
-                       ,@(when item-ident
-                           `((span ((class . "webx-identifier")) ,item-ident) " "))
-                       ,(if url
-                            `(a ((href . ,url)) ,item-title)
-                          `(span nil ,item-title))
-                       ,@(when item-desc
-                           `((p ((class . "webx-collection-desc")) ,item-desc))))))
-              items)))))
+           ,@(seq-map (lambda (item)
+                        (webx-view--collection-item
+                         item key title identifier description href
+                         operation params query prefix registry))
+                      items)))))
 
 (defun webx-view--check-unique-form-ids (node seen)
   "Signal `user-error' if DOM NODE contains duplicate form IDs in SEEN."

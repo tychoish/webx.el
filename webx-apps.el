@@ -124,7 +124,7 @@ OPENAPI configure the `webx-app' descriptor."
          (owner (webx-apps--prefix-owner norm-prefix)))
     (when (and owner (not (eq owner name)))
       (user-error "Prefix %s is already registered by %s" norm-prefix owner))
-    (when (and openapi (not (and (listp openapi) (cl-evenp (length openapi)))))
+    (when (and openapi (not (webx--plist-p openapi)))
       (user-error "App :openapi option must be a plist: %S" openapi))
     (let* ((existing (map-elt webx-apps-registry name))
            (app (webx-app--create
@@ -147,26 +147,30 @@ OPENAPI configure the `webx-app' descriptor."
       (cl-incf webx-apps--generation)
       app)))
 
+(defun webx-apps--should-start-p (app force)
+  "Return non-nil when APP should run `:on-start' (always if FORCE)."
+  (when (not (webx-app-started-p app))
+    (or force
+        (let ((pred (webx-app-enabled-predicate app)))
+          (and (webx-app-enabled-p app)
+               (or (null pred) (funcall pred)))))))
+
 (defun webx-apps--run-on-start (app hub &optional force)
   "Run APP's `:on-start' callback with HUB when not already started.
 When FORCE is nil, skip disabled apps or apps whose
 `:enabled-predicate' returns nil."
-  (let ((pred (webx-app-enabled-predicate app)))
-    (when (and (not (webx-app-started-p app))
-               (or force
-                   (and (webx-app-enabled-p app)
-                        (or (null pred) (funcall pred)))))
-      (condition-case err
-          (progn
-            (when-let* ((fn (webx-app-on-start app)))
-              (funcall fn hub))
-            (setf (webx-app-started-p app) t))
-        (error
-         (display-warning
-          'webx
-          (format "Failed to start webx app %s: %s"
-                  (webx-app-name app) (error-message-string err))
-          :warning))))))
+  (when (webx-apps--should-start-p app force)
+    (condition-case err
+        (progn
+          (when-let* ((fn (webx-app-on-start app)))
+            (funcall fn hub))
+          (setf (webx-app-started-p app) t))
+      (error
+       (display-warning
+        'webx
+        (format "Failed to start webx app %s: %s"
+                (webx-app-name app) (error-message-string err))
+        :warning)))))
 
 (defun webx-apps--run-on-stop (app)
   "Run APP's `:on-stop' callback when APP is currently started."
@@ -389,6 +393,7 @@ matches PATH.  Bumps `webx-apps--generation' and returns the app."
      ((or (string= path "/") (string= path "/index.html"))
       (webx-html (webx-apps-launcher-html)))
      ((and (webx-apps--openapi-path-p path)
+           (not (eq webx-apps--openapi-options :disabled))
            (or webx-apps--openapi-options webx-apps-openapi-enabled-p))
       (webx-apps--dispatch-aggregate-openapi request))
      ((string-prefix-p "/_webx/assets/" path)
@@ -456,10 +461,9 @@ configure)."
          (eff-openapi (if openapi-p openapi webx-apps-openapi-enabled-p)))
     (setq webx-apps--server server)
     (setq webx-apps--openapi-options
-          (cond ((null eff-openapi) nil)
+          (cond ((null eff-openapi) :disabled)
                 ((eq eff-openapi t) '(:enabled t))
-                ((and (listp eff-openapi) (cl-evenp (length eff-openapi)))
-                 eff-openapi)
+                ((webx--plist-p eff-openapi) eff-openapi)
                 (t (user-error "webx-apps-start :openapi must be nil, t, or a plist"))))
     (dolist (app (webx-apps-list))
       (webx-apps--run-on-start app hub))

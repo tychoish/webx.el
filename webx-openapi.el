@@ -88,9 +88,7 @@
 Empty hash tables stay `{}`; empty vectors stay `[]'; plain nil in
 object-value positions is converted to `:null' only where safe."
   (cond
-   ((or (eq value :null) (eq value :false) (eq value t)
-        (numberp value) (stringp value))
-    value)
+   ((webx-schema--scalar-p value) value)
    ((null value) (webx-openapi--empty-object))
    ((vectorp value)
     (vconcat (seq-map #'webx-openapi--canonical-value value)))
@@ -667,6 +665,37 @@ Returns cons `(TEMPLATE . PARAM-NAMES)', or nil for wildcard patterns."
              state route m (car converted) (cdr converted)
              app-name local-names)))))))
 
+(defun webx-openapi--options-strict-p (options explicit-mode)
+  "Return non-nil when OPTIONS and EXPLICIT-MODE request strict mode."
+  (cond
+   ((plist-member options :strict) (and (plist-get options :strict) t))
+   ((null explicit-mode) t)
+   (t (eq explicit-mode 'strict))))
+
+(defun webx-openapi--resolve-mode (options)
+  "Return cons `(MODE . STRICT-P)' for build/cache OPTIONS (defaults strict)."
+  (let* ((explicit-mode (plist-get options :mode))
+         (strict-p (webx-openapi--options-strict-p options explicit-mode))
+         (mode (if strict-p 'strict (or explicit-mode 'all))))
+    (cons mode strict-p)))
+
+(defun webx-openapi--sorted-paths (paths-map)
+  "Convert mutable PATHS-MAP into a key- and method-sorted hash table."
+  (let (pentries)
+    (map-do (lambda (template item)
+              (when (> (hash-table-count item) 0)
+                (let ((ordered (webx-openapi--empty-object))
+                      (mentries nil))
+                  (map-do (lambda (m op-obj) (push (cons m op-obj) mentries))
+                          item)
+                  (dolist (mp (seq-sort-by
+                               (lambda (p) (webx-openapi--method-rank (car p)))
+                               #'< mentries))
+                    (setf (map-elt ordered (car mp)) (cdr mp)))
+                  (push (cons template ordered) pentries))))
+            paths-map)
+    (webx-openapi--sorted-object pentries)))
+
 (defun webx-openapi-build (source &rest options)
   "Build OpenAPI 3.1.2 document and diagnostics for SOURCE.
 Defaults to `:mode strict': non-excluded API routes must provide
@@ -675,15 +704,9 @@ HTML-only routes are automatically excluded from `paths'.
 Returns plist `(:document HASH-TABLE :diagnostics PLIST)'.
 Diagnostics contains `:omitted', `:excluded', `:undescribed', and
 `:collisions'."
-  (let* ((explicit-mode (plist-get options :mode))
-         (strict-p (cond
-                    ((plist-member options :strict) (plist-get options :strict))
-                    ((null explicit-mode) t)
-                    (t (eq explicit-mode 'strict))))
-         (mode (cond
-                (strict-p 'strict)
-                (explicit-mode explicit-mode)
-                (t 'all)))
+  (let* ((mode-pair (webx-openapi--resolve-mode options))
+         (mode (car mode-pair))
+         (strict-p (cdr mode-pair))
          (units (webx-openapi--collect-source-units source options))
          (state (webx-openapi--state-create
                  :mode mode
@@ -723,22 +746,7 @@ Diagnostics contains `:omitted', `:excluded', `:undescribed', and
                           (webx-schema-check-refs op-obj schemas))
                         item))
               paths-map))
-    (let* ((sorted-paths
-            (webx-openapi--sorted-object
-             (let (pentries)
-               (map-do (lambda (template item)
-                         (when (> (hash-table-count item) 0)
-                           (let ((ordered (webx-openapi--empty-object))
-                                 (mentries nil))
-                             (map-do (lambda (m op-obj) (push (cons m op-obj) mentries))
-                                     item)
-                             (dolist (mp (seq-sort-by
-                                          (lambda (p) (webx-openapi--method-rank (car p)))
-                                          #'< mentries))
-                               (setf (map-elt ordered (car mp)) (cdr mp)))
-                             (push (cons template ordered) pentries))))
-                       paths-map)
-               pentries)))
+    (let* ((sorted-paths (webx-openapi--sorted-paths paths-map))
            (doc (webx-openapi--empty-object))
            (diags (list :omitted (nreverse (webx-openapi--state-omitted state))
                         :excluded (nreverse (webx-openapi--state-excluded state))
@@ -892,20 +900,20 @@ Diagnostics contains `:omitted', `:excluded', `:undescribed', and
         (setq webx-openapi--cache-order
               (delq k webx-openapi--cache-order))))))
 
+(defun webx-openapi--cache-scope (source opts)
+  "Return the cache scope identifier for SOURCE and OPTS."
+  (or (plist-get opts :scope)
+      (cond
+       ((eq source 'apps) 'apps)
+       ((and (fboundp 'webx-app-p) (webx-app-p source)) (webx-app-name source))
+       (t :ad-hoc))))
+
 (defun webx-openapi--cache-key (source opts fmt)
   "Compute deterministic cache key for SOURCE, OPTS, and format FMT."
-  (let* ((explicit-mode (plist-get opts :mode))
-         (strict-p (cond
-                    ((plist-member opts :strict) (and (plist-get opts :strict) t))
-                    ((null explicit-mode) t)
-                    (t (eq explicit-mode 'strict))))
-         (mode (cond (strict-p 'strict) (explicit-mode explicit-mode) (t 'all)))
-         (scope (or (plist-get opts :scope)
-                    (cond
-                     ((eq source 'apps) 'apps)
-                     ((and (fboundp 'webx-app-p) (webx-app-p source))
-                      (webx-app-name source))
-                     (t :ad-hoc))))
+  (let* ((mode-pair (webx-openapi--resolve-mode opts))
+         (mode (car mode-pair))
+         (strict-p (cdr mode-pair))
+         (scope (webx-openapi--cache-scope source opts))
          (servers (webx-openapi--build-servers source opts))
          (info (webx-openapi--build-info source opts))
          (audience (or (plist-get opts :audience)
@@ -1054,18 +1062,22 @@ Supports `:format' (`json', `yaml', or `auto')."
                             (cons "Cache-Control" cache-ctrl))
              :body (plist-get result :bytes))))))))
 
+(defun webx-openapi--route-format-options (path options)
+  "Return OPTIONS copy with `:format' inferred from PATH when absent."
+  (if (plist-member options :format)
+      options
+    (let ((lower (downcase path)))
+      (plist-put (copy-sequence options) :format
+                 (if (or (string-suffix-p ".yaml" lower)
+                         (string-suffix-p ".yml" lower))
+                     'yaml
+                   'json)))))
+
 (defun webx-openapi-route (path source &rest options)
   "Return a `webx-route' serving OpenAPI 3.1.2 JSON or YAML at PATH.
 Infers YAML format when PATH ends in `.yaml' or `.yml' unless `:format'
 is specified.  Marks the route `:exclude t' so it never documents itself."
-  (let* ((lower (downcase path))
-         (opts (if (plist-member options :format)
-                   options
-                 (plist-put (copy-sequence options) :format
-                            (if (or (string-suffix-p ".yaml" lower)
-                                    (string-suffix-p ".yml" lower))
-                                'yaml
-                              'json))))
+  (let* ((opts (webx-openapi--route-format-options path options))
          (rname (if (eq (plist-get opts :format) 'yaml)
                     'webx-openapi-yaml-spec
                   'webx-openapi-spec)))

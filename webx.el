@@ -371,12 +371,16 @@ OPERATION is an optional `webx-http-operation' contract descriptor."
         (setq out (plist-put out k v))))
     out))
 
+(defun webx--plist-p (value)
+  "Return non-nil when VALUE is nil or an even-length list."
+  (and (listp value) (cl-evenp (length value))))
+
 (defun webx-route-with-openapi (route metadata)
   "Return a copy of ROUTE with OpenAPI plist METADATA merged in.
 Does not mutate ROUTE.  METADATA must be a plist or nil."
   (unless (webx-route-p route)
     (user-error "Expected a webx-route, got: %S" route))
-  (when (and metadata (not (and (listp metadata) (cl-evenp (length metadata)))))
+  (when (and metadata (not (webx--plist-p metadata)))
     (user-error "OpenAPI route metadata must be a plist: %S" metadata))
   (let ((copy (webx-route--copy route)))
     (setf (webx-route-openapi copy)

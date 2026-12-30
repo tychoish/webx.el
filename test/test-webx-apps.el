@@ -415,6 +415,13 @@
               (should (> (webx-apps-generation) g1))
               (let ((agg2 (test-webx-apps--http-get-headers port "/openapi.json")))
                 (should-not (string-match-p "/notes/items" agg2)))))
+        (webx-apps-stop))
+      ;; Explicit :openapi nil disables root /openapi.json even when default is t.
+      (unwind-protect
+          (let* ((server (webx-apps-start :port 0 :mode 'local-only :openapi nil))
+                 (port (webx-server-port server))
+                 (resp (test-webx-apps--http-get-headers port "/openapi.json")))
+            (should (string-match-p "HTTP/1.1 404 " resp)))
         (webx-apps-stop))))
 
 (provide 'test-webx-apps)

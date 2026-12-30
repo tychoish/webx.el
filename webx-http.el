@@ -71,13 +71,17 @@
 (defvar webx-http-operations (make-hash-table :test #'equal)
   "Optional default registry mapping operation IDs to descriptors.")
 
+(defun webx-http--symbol-or-string-name (value)
+  "Convert string, keyword, or symbol VALUE to a string, or nil."
+  (cond
+   ((stringp value) value)
+   ((keywordp value) (substring (symbol-name value) 1))
+   ((symbolp value) (symbol-name value))
+   (t nil)))
+
 (defun webx-http--id-string (id)
   "Convert operation ID symbol or string to a non-empty string."
-  (let ((str (cond
-              ((stringp id) id)
-              ((keywordp id) (substring (symbol-name id) 1))
-              ((symbolp id) (symbol-name id))
-              (t nil))))
+  (let ((str (webx-http--symbol-or-string-name id)))
     (unless (and (stringp str) (not (string-empty-p str)))
       (user-error "Operation id must be a non-empty string or symbol: %S" id))
     str))
@@ -157,20 +161,22 @@
        (cons eff-style nil))
       (_ (user-error "Unsupported parameter location: %S" in)))))
 
+(defun webx-http--parse-param-in (raw-in name)
+  "Normalize parameter location RAW-IN for parameter NAME."
+  (cond
+   ((keywordp raw-in) (intern (substring (symbol-name raw-in) 1)))
+   ((symbolp raw-in) raw-in)
+   ((stringp raw-in) (intern raw-in))
+   (t (user-error "Parameter %s requires :in" name))))
+
 (defun webx-http--normalize-param (spec schemas)
   "Validate and normalize a single parameter descriptor SPEC."
-  (unless (and (listp spec) (cl-evenp (length spec)))
+  (unless (webx--plist-p spec)
     (user-error "Parameter descriptor must be a plist: %S" spec))
-  (let* ((name (let ((n (plist-get spec :name)))
-                 (if (stringp n) n (user-error "Parameter :name must be string: %S" n))))
-         (raw-in (plist-get spec :in))
-         (in (cond
-              ((symbolp raw-in)
-               (if (keywordp raw-in)
-                   (intern (substring (symbol-name raw-in) 1))
-                 raw-in))
-              ((stringp raw-in) (intern raw-in))
-              (t (user-error "Parameter %s requires :in" name))))
+  (let* ((name (plist-get spec :name))
+         (_ (unless (stringp name)
+              (user-error "Parameter :name must be string: %S" name)))
+         (in (webx-http--parse-param-in (plist-get spec :in) name))
          (explode (if (plist-member spec :explode)
                       (plist-get spec :explode)
                     :unset))
@@ -218,10 +224,17 @@
                              schemas))))))
     normalized))
 
+(defun webx-http--default-media-codec (media)
+  "Return the built-in request codec symbol for MEDIA, or nil."
+  (cond
+   ((webx-http--json-media-p media) 'json)
+   ((string= media "application/x-www-form-urlencoded") 'form)
+   (t nil)))
+
 (defun webx-http--normalize-request-body (spec schemas)
   "Normalize request-body plist SPEC against SCHEMAS."
   (when spec
-    (unless (and (listp spec) (cl-evenp (length spec)))
+    (unless (webx--plist-p spec)
       (user-error "Request body descriptor must be a plist: %S" spec))
     (let ((content (plist-get spec :content))
           (norm-content nil))
@@ -233,10 +246,7 @@
                (schema (when (plist-get mval :schema)
                          (webx-schema-normalize (plist-get mval :schema) schemas)))
                (codec (or (plist-get mval :codec)
-                          (cond
-                           ((webx-http--json-media-p media) 'json)
-                           ((string= media "application/x-www-form-urlencoded") 'form)
-                           (t nil)))))
+                          (webx-http--default-media-codec media))))
           (unless media
             (user-error "Invalid request body media type: %S" (car entry)))
           (push (cons media (list :schema schema :codec codec)) norm-content)))
@@ -459,6 +469,14 @@ non-nil, also store each operation by ID in REGISTRY."
                (list (format "Parameter %s must be null" name)))))
     (_ raw)))
 
+(defun webx-http--split-param-values (raw-values explode)
+  "Split RAW-VALUES string list honoring EXPLODE boolean."
+  (if explode
+      raw-values
+    (seq-mapcat (lambda (s)
+                  (if (string-empty-p s) nil (split-string s ",")))
+                raw-values)))
+
 (defun webx-http--coerce-param-values (raw-values param)
   "Coerce RAW-VALUES string list according to PARAM descriptor."
   (let* ((name (plist-get param :name))
@@ -467,13 +485,7 @@ non-nil, also store each operation by ID in REGISTRY."
          (explode (plist-get param :explode)))
     (if (equal ty "array")
         (let* ((items-schema (map-elt schema "items"))
-               (parts (if explode
-                          raw-values
-                        (seq-mapcat (lambda (s)
-                                      (if (string-empty-p s)
-                                          nil
-                                        (split-string s ",")))
-                                    raw-values))))
+               (parts (webx-http--split-param-values raw-values explode)))
           (vconcat (seq-map (lambda (v)
                               (webx-http--coerce-scalar v items-schema name))
                             parts)))
@@ -508,6 +520,15 @@ non-nil, also store each operation by ID in REGISTRY."
             grouped)
     obj))
 
+(defun webx-http--raw-param-values (in name request)
+  "Extract raw string values for parameter IN and NAME from REQUEST."
+  (pcase in
+    ('path (when-let* ((v (webx-request-param request name))) (list v)))
+    ('query (seq-map #'cdr
+                     (seq-filter (lambda (pair) (equal (car pair) name))
+                                 (webx-request-query request))))
+    ('header (when-let* ((v (webx-request-header request name))) (list v)))))
+
 (defun webx-http--decode-param (param request components)
   "Decode one PARAM from REQUEST against COMPONENTS.
 Returns plist `(:present BOOL :value VAL :errors LIST)'."
@@ -516,15 +537,7 @@ Returns plist `(:present BOOL :value VAL :errors LIST)'."
          (required (plist-get param :required))
          (default-spec (plist-get param :default))
          (schema (plist-get param :schema))
-         (raw-values
-          (pcase in
-            ('path (when-let* ((v (webx-request-param request name)))
-                     (list v)))
-            ('query (seq-map #'cdr
-                             (seq-filter (lambda (pair) (equal (car pair) name))
-                                         (webx-request-query request))))
-            ('header (when-let* ((v (webx-request-header request name)))
-                       (list v))))))
+         (raw-values (webx-http--raw-param-values in name request)))
     (cond
      ((null raw-values)
       (cond
@@ -546,6 +559,14 @@ Returns plist `(:present BOOL :value VAL :errors LIST)'."
                                     :message (plist-get e :message)))
                             verrs)))
         (list :present t :value val :errors errs))))))
+
+(defun webx-http--decode-body-payload (codec raw-body schema)
+  "Decode unibyte RAW-BODY using CODEC and optional SCHEMA."
+  (let ((utf8 (decode-coding-string raw-body 'utf-8)))
+    (pcase codec
+      ('json (webx-schema-decode utf8))
+      ('form (webx-http--decode-form-urlencoded utf8 schema))
+      (_ utf8))))
 
 (defun webx-http--decode-body (rb-spec request components)
   "Decode request body per RB-SPEC for REQUEST against COMPONENTS.
@@ -572,14 +593,7 @@ Returns plist `(:present BOOL :value VAL :media-type STR :errors LIST)'."
         (let* ((spec (cdr entry))
                (codec (plist-get spec :codec))
                (schema (plist-get spec :schema))
-               (decoded
-                (pcase codec
-                  ('json (webx-schema-decode
-                          (decode-coding-string raw-body 'utf-8)))
-                  ('form (webx-http--decode-form-urlencoded
-                          (decode-coding-string raw-body 'utf-8)
-                          schema))
-                  (_ (decode-coding-string raw-body 'utf-8))))
+               (decoded (webx-http--decode-body-payload codec raw-body schema))
                (verrs (when schema
                         (webx-schema-validate schema decoded components)))
                (errs (seq-map (lambda (e)
@@ -731,29 +745,30 @@ Returns RESPONSE when valid, or a generic 500 JSON error on violation."
 
 ;;; Form & Link Binding Helpers
 
+(defun webx-http--expand-path-segments (segs params op-id)
+  "Expand parsed route SEGS using PARAMS plist for operation OP-ID."
+  (if (null segs)
+      "/"
+    (concat "/"
+            (mapconcat
+             (lambda (seg)
+               (pcase seg
+                 (`(param . ,name)
+                  (let ((val (plist-get params (intern (concat ":" name)))))
+                    (unless val
+                      (user-error "Missing URL parameter :%s for %s" name op-id))
+                    (url-hexify-string (format "%s" val))))
+                 (`(rest . ,_)
+                  (user-error "Cannot bind wildcard operation %s" op-id))
+                 (_ seg)))
+             segs "/"))))
+
 (defun webx-http-operation-url (operation &optional params query)
   "Expand OPERATION's path pattern using PARAMS plist and optional QUERY."
   (let* ((pattern (webx-http-operation-path operation))
          (segs (webx--parse-pattern pattern))
-         (expanded
-          (if (null segs)
-              "/"
-            (concat "/"
-                    (mapconcat
-                     (lambda (seg)
-                       (pcase seg
-                         (`(param . ,name)
-                          (let ((val (plist-get params
-                                                (intern (concat ":" name)))))
-                            (unless val
-                              (user-error "Missing URL parameter :%s for %s"
-                                          name (webx-http-operation-id operation)))
-                            (url-hexify-string (format "%s" val))))
-                         (`(rest . ,_)
-                          (user-error "Cannot bind wildcard operation %s"
-                                      (webx-http-operation-id operation)))
-                         (_ seg)))
-                     segs "/")))))
+         (op-id (webx-http-operation-id operation))
+         (expanded (webx-http--expand-path-segments segs params op-id)))
     (if query
         (concat expanded "?"
                 (mapconcat (lambda (pair)
@@ -763,29 +778,33 @@ Returns RESPONSE when valid, or a generic 500 JSON error on violation."
                            query "&"))
       expanded)))
 
+(defun webx-http--select-form-enctype (method rb op-id)
+  "Select HTML form enctype for METHOD and request-body RB of OP-ID."
+  (let ((content (plist-get rb :content)))
+    (cond
+     ((eq method 'GET) nil)
+     ((assoc "application/x-www-form-urlencoded" content)
+      "application/x-www-form-urlencoded")
+     ((assoc "multipart/form-data" content)
+      "multipart/form-data")
+     ((null rb) "application/x-www-form-urlencoded")
+     (t (user-error "Operation %s does not accept an HTML form encoding"
+                    op-id)))))
+
 (defun webx-http-form-spec (operation &optional params)
   "Return HTML form attributes derived from OPERATION and PARAMS.
 Rejects browser-incompatible methods (PUT/PATCH/DELETE) with `user-error'."
   (unless (webx-http-operation-p operation)
     (user-error "Expected a webx-http-operation: %S" operation))
-  (let ((method (webx-http-operation-method operation)))
+  (let ((method (webx-http-operation-method operation))
+        (op-id (webx-http-operation-id operation)))
     (unless (memq method '(GET POST))
       (user-error
        "Operation %s uses method %s, incompatible with native HTML forms"
-       (webx-http-operation-id operation) method))
+       op-id method))
     (let* ((rb (webx-http-operation-request-body operation))
-           (content (plist-get rb :content))
-           (enctype (cond
-                     ((eq method 'GET) nil)
-                     ((assoc "application/x-www-form-urlencoded" content)
-                      "application/x-www-form-urlencoded")
-                     ((assoc "multipart/form-data" content)
-                      "multipart/form-data")
-                     ((null rb) "application/x-www-form-urlencoded")
-                     (t (user-error
-                         "Operation %s does not accept an HTML form encoding"
-                         (webx-http-operation-id operation))))))
-      (list :operation-id (webx-http-operation-id operation)
+           (enctype (webx-http--select-form-enctype method rb op-id)))
+      (list :operation-id op-id
             :action (webx-http-operation-url operation params)
             :method (downcase (symbol-name method))
             :enctype enctype))))
