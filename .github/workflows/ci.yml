@@ -51,5 +51,8 @@ jobs:
       - name: Build Eliscript bundles
         run: bun run build:eli
 
+      - name: Verify committed bundles match source
+        run: git diff --exit-code assets/dist
+
       - name: Run frontend tests
         run: bun test test/frontend

@@ -7,7 +7,7 @@ __eliscript_tdz_ready_1 = true;
 function tdz(name) {
   return ((__eliscript_value_1) => {
     throw __eliscript_value_1;
-  })(new (__eliscript_tdz_ready_0 === true ? reference_error_type : tdz("reference_error_type"))(String("Cannot access '") + String(name) + String("' before initialization")));
+  })(new (__eliscript_tdz_ready_0 === true ? reference_error_type : (tdz("reference_error_type")))(String("Cannot access '") + String(name) + String("' before initialization")));
 }
 
 // node_modules/eliscript/runtime/number-radix.mjs
@@ -315,7 +315,7 @@ var weakDelete = globalThis.WeakSet["prototype"]["delete"];
 __eliscript_tdz_ready_20 = true;
 var active = new globalThis.WeakSet;
 __eliscript_tdz_ready_21 = true;
-var active_state = { "root": null };
+var active_state = { root: null };
 __eliscript_tdz_ready_22 = true;
 var no_arguments = Object.freeze([]);
 __eliscript_tdz_ready_23 = true;
@@ -340,8 +340,8 @@ function callable_p(value) {
 function cycle() {
   {
     let message = "cyclic array text conversion";
-    let error = new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : tdz("TypeErrorClass"))(message);
-    error["eliscriptDiagnostic"] = { "format": "eliscript-diagnostic", "code": "ELI-RT0009", "severity": "error", "phase": "runtime", "message": message };
+    let error = new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : (tdz("TypeErrorClass")))(message);
+    error["eliscriptDiagnostic"] = { format: "eliscript-diagnostic", code: "ELI-RT0009", severity: "error", phase: "runtime", message };
     return ((__eliscript_value_1) => {
       throw __eliscript_value_1;
     })(error);
@@ -361,7 +361,7 @@ function primitive(value) {
           } else {
             return ((__eliscript_value_2) => {
               throw __eliscript_value_2;
-            })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : tdz("TypeErrorClass"))("Cannot convert object to primitive value"));
+            })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : (tdz("TypeErrorClass")))("Cannot convert object to primitive value"));
           }
         }
       } else {
@@ -388,7 +388,7 @@ function primitive(value) {
           } else {
             return ((__eliscript_value_3) => {
               throw __eliscript_value_3;
-            })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : tdz("TypeErrorClass"))("Cannot convert object to primitive value"));
+            })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : (tdz("TypeErrorClass")))("Cannot convert object to primitive value"));
           }
         }
       }
@@ -404,7 +404,7 @@ function text(value) {
       if (typeof_value(result) === "symbol") {
         ((__eliscript_value_4) => {
           throw __eliscript_value_4;
-        })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : tdz("TypeErrorClass"))("Cannot convert a Symbol value to a string"));
+        })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : (tdz("TypeErrorClass")))("Cannot convert a Symbol value to a string"));
       }
       return (__eliscript_tdz_ready_142 === true ? string : tdz("string"))(result);
     }
@@ -483,7 +483,7 @@ function argumentTail(args, start) {
     let result = [];
     let index = start;
     while (index < args["length"]) {
-      (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(result, result["length"], { "value": args[index], "writable": true, "enumerable": true, "configurable": true });
+      (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(result, result["length"], { value: args[index], writable: true, enumerable: true, configurable: true });
       index = index + 1;
     }
     return result;
@@ -496,7 +496,7 @@ function joinArguments(first, second) {
     let total = first["length"] + second["length"];
     let index = 0;
     while (index < total) {
-      (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(result, index, { "value": index < first_len ? first[index] : second[index - first_len], "writable": true, "enumerable": true, "configurable": true });
+      (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(result, index, { value: index < first_len ? first[index] : second[index - first_len], writable: true, enumerable: true, configurable: true });
       index = index + 1;
     }
     return result;
@@ -603,9 +603,9 @@ function dispatch(initial_method, initial_receiver, initial_args) {
                             let invoke = (...values) => {
                               return dispatch(target, bound_receiver, joinArguments(prefix, values));
                             };
-                            (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(invoke, __eliscript_tdz_ready_9 === true ? hasInstance : tdz("hasInstance"), { "value": (value) => {
+                            (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(invoke, __eliscript_tdz_ready_9 === true ? hasInstance : tdz("hasInstance"), { value: (value) => {
                               return instance_of_p(value, target);
-                            }, "configurable": true });
+                            }, configurable: true });
                             {
                               let result = (__eliscript_tdz_ready_02 === true ? apply_fn2 : tdz("apply_fn"))(__eliscript_tdz_ready_3 === true ? functionBind : tdz("functionBind"), invoke, [undefined]);
                               let keys = (__eliscript_tdz_ready_8 === true ? ownKeys : tdz("ownKeys"))(bound);
@@ -735,7 +735,7 @@ function numericPrimitive(value) {
           } else {
             return ((__eliscript_value_1) => {
               throw __eliscript_value_1;
-            })(new (__eliscript_tdz_ready_42 === true ? numeric_error : tdz("numeric_error"))("Cannot convert object to primitive value"));
+            })(new (__eliscript_tdz_ready_42 === true ? numeric_error : (tdz("numeric_error")))("Cannot convert object to primitive value"));
           }
         }
       } else {
@@ -759,7 +759,7 @@ function numericPrimitive(value) {
           if (!__eliscript_truthy3(done)) {
             ((__eliscript_value_2) => {
               throw __eliscript_value_2;
-            })(new (__eliscript_tdz_ready_42 === true ? numeric_error : tdz("numeric_error"))("Cannot convert object to primitive value"));
+            })(new (__eliscript_tdz_ready_42 === true ? numeric_error : (tdz("numeric_error")))("Cannot convert object to primitive value"));
           }
           return result;
         }
@@ -837,7 +837,7 @@ function implicitNumber(value) {
       if (host_typeof(primitive) === "bigint") {
         ((__eliscript_value_3) => {
           throw __eliscript_value_3;
-        })(new (__eliscript_tdz_ready_42 === true ? numeric_error : tdz("numeric_error"))("Cannot convert a BigInt value to a number"));
+        })(new (__eliscript_tdz_ready_42 === true ? numeric_error : (tdz("numeric_error")))("Cannot convert a BigInt value to a number"));
       }
       if (host_typeof(primitive) === "string") {
         return toNumber(primitive);
@@ -1106,7 +1106,7 @@ function valueType(value) {
 }
 // node_modules/eliscript/runtime/unicode-case-data.mjs
 var __eliscript_truthy4 = (value) => value !== false && value != null;
-var packed_digits = { "A": 0, "B": 1, "C": 2, "D": 3, "E": 4, "F": 5, "G": 6, "H": 7, "I": 8, "J": 9, "K": 10, "L": 11, "M": 12, "N": 13, "O": 14, "P": 15, "Q": 16, "R": 17, "S": 18, "T": 19, "U": 20, "V": 21, "W": 22, "X": 23, "Y": 24, "Z": 25, "a": 26, "b": 27, "c": 28, "d": 29, "e": 30, "f": 31, "g": 32, "h": 33, "i": 34, "j": 35, "k": 36, "l": 37, "m": 38, "n": 39, "o": 40, "p": 41, "q": 42, "r": 43, "s": 44, "t": 45, "u": 46, "v": 47, "w": 48, "x": 49, "y": 50, "z": 51, "0": 52, "1": 53, "2": 54, "3": 55, "4": 56, "5": 57, "6": 58, "7": 59, "8": 60, "9": 61, "+": 62, "/": 63 };
+var packed_digits = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, I: 8, J: 9, K: 10, L: 11, M: 12, N: 13, O: 14, P: 15, Q: 16, R: 17, S: 18, T: 19, U: 20, V: 21, W: 22, X: 23, Y: 24, Z: 25, a: 26, b: 27, c: 28, d: 29, e: 30, f: 31, g: 32, h: 33, i: 34, j: 35, k: 36, l: 37, m: 38, n: 39, o: 40, p: 41, q: 42, r: 43, s: 44, t: 45, u: 46, v: 47, w: 48, x: 49, y: 50, z: 51, "0": 52, "1": 53, "2": 54, "3": 55, "4": 56, "5": 57, "6": 58, "7": 59, "8": 60, "9": 61, "+": 62, "/": 63 };
 function packed_word(state) {
   {
     let answer = 0;
@@ -1146,7 +1146,7 @@ function packed_node(state, count) {
       let high = low + packed_word(state);
       let pattern = state["patterns"][packed_word(state)];
       state["end"] = high;
-      return { "low": low, "high": high, "pattern": pattern, "left": left, "right": packed_node(state, numericDecrement(numericSub(count, left_count))) };
+      return { low, high, pattern, left, right: packed_node(state, numericDecrement(numericSub(count, left_count))) };
     }
   }
 }
@@ -1158,7 +1158,7 @@ function packed_root(table) {
     } else {
       {
         let patterns = [];
-        let state = { "source": table["source"], "position": 0, "end": 127, "patterns": patterns };
+        let state = { source: table["source"], position: 0, end: 127, patterns };
         let count = packed_word(state);
         let index = 0;
         while (numericRelation("<", index, count)) {
@@ -1166,7 +1166,7 @@ function packed_root(table) {
             let tag = packed_word(state);
             let first = packed_signed(state);
             let second = numericRelation("<", tag, 16) ? first : packed_signed(state);
-            patterns[index] = { "tag": tag, "first": first, "second": second };
+            patterns[index] = { tag, first, second };
           }
           index = index + 1;
         }
@@ -1221,22 +1221,22 @@ function packed_lookup(table, code, fallback) {
     return answer;
   }
 }
-var packed_table_0 = { "source": "5ECuuBC3IC/BCyHYABCvOSBACmXC3SCmMCBCiGCmKCikzCCkICwDCDC9ECraC+jVC+hVC4hVC8hVCjNC7MC5MCzMC1MC+0yCC20yCC9MCu2yCCwyyCCo0yCChNClNCu/UCi0yCC6/UCpNCrNCu+UCzNCm0yCC0yyCCpECxNCtEC1NCqxyCCkxyCCoFCSCrCCpCCVC9BC/DC9DC7DCxDC9CCrDCPCrFC/ECOCnHC/FCdC/CCjFCg8FC7mMC5mMCnmMCjmMClmMC3lMCpiMCk8kCCoglCCsuHCwjlCC7kPClkPChkPC/jPCxlPC1DCQC16NC56NC96NCh7NC0ECsFCoGCgICgHC8HCvHC/HCvGC/GCvDCjiOC7iOCpiOCriOC1iOC3iOC1jOC9iOC/iOCpjOCxjOCzjOC5jOC7jOClkOChkOCjkOCzkOCpmOC5kOC7kOCllOC3BCfCzBC1iVCviVC/lOCgDC/5BC/8rCCzr9DC1r9DC3r9DC5r9DC7r9DCjr9DClr9DC986DC/86DCh96DCv86DCl96DCvCCtCC1BCjCjI1BAApBABAWCBGCAADBuBEBAFBEECOGAAHBsBECEGAAIAAJCCECAKDAKFAKCALDAKAAMAANCAOCEECAKEAKCAKDCGCAKDAKBAPFAKAAQBAKAAQBAKAAQBOGAARBQEAASBAKAAQBAKDmBEDQEIAKCBTBAKEIEAAUAAVAAWAAXAAYBBZBAaBAbAAcDAZAAdBAeAAfAAgBAAhBBAiBAAjBAAhBAAkBAAlBCAjBBAmBAAnBCAoBHApBCAqBBArBAAqBDAsBAAqBAAtBABuBAAvBFAwBKAxBAAyBmFAzBrBCEDAKDCOSA0BbA1BAC2BAA3BAQCAA4BAICAA5BAB6BBA7BAA8BDA9BAA+BAA/BBWEAAgCAAhCAAiCAAjCBAkCCAKCAK0BfCAPhCBgBEJ0BECMGAAlCB+CExBlBmCAAnCo6CqBoCCCoC4XF/BikCApCAAqCAArCABsCAAtCAAuCAAvCAAwCBAKuHAxCDAyCQAzCyD0EEAA0CAA1CAA2CAA3CAA4CAA5CF+CEAH6CIF6CKH6CIH6CIF6CKA7CAA6CAA8CAA6CAA9CAA6CAA+CAA6CIH6CIB/CADgDABhDABiDABjDABkDCHlDAHmDAHnDAHoDAHpDAH5BAC6CAAqDAArDBAsDAAtDEAuDBAsDDA6CAAvDAAwDBAxDAAyDEAzDDB6CAA0DAA1DCA2DAA3DIB6CAA2DAA3DAA4DAAiCAA5DAA6DKA6CAA7DAA8DBA9DAA+DEA/DxKAgEhBPhEEAKraZiEm6BvBmCBAKDAjEAAkEBEGGAKCAKKiDEICGEAKMlBlEBAlEFAlEzoesBETaEnEMED8BEKCGCIEEAKECEAAmECSELOEECGCOEaAK8aAnEcvCoEg6TApEAAqEAArEAAsEAAtEAAuEAAvEMAwEAAxEAAyEAAzEAA0EphBZCtmBnB1EoEjB1E7EK2EBO2EBG2EBB2Ej4ByB5B9DVC65CfCgsVfC7BY3EuyehB4E", "tree": undefined };
-var packed_table_1 = { "source": "CCAYAADv6pBAADCBl3xBYA", "tree": undefined };
-var packed_table_2 = { "source": "CCAYAAI7IAAoGAAlxGAAi6iBCBDCBFAA0sZVA1pYYA", "tree": undefined };
-var packed_table_3 = { "source": "UBmFB8EB4wBBwwBBk1CBizBB0wBB8rBVmxBABy5BBk0BBmxBBsEByEB4EBoFBs0CBqzCB2zCB6zCmB/CAApDABmFAC/MADfAD2OAEuoGAFAADABGAAH1FGIpBvBJCCJBBKEAJFCJBBKEAJFBDCAKAADKBDAALBAKAADKCJBBKEAJj42BAMAANAAOABMABPMAQAARAASAAQAAT", "tree": undefined };
-var packed_table_4 = { "source": "GBiwBBgwBBk0BBy5BByEB4EQwYAAfAAh9GABBAABACgDADPADKABAAADACKABAAADACPADr42BAEAAF", "tree": undefined };
-var packed_table_5 = { "source": "3CCgCSCACtMYACCxHCkNC8MCCC6MC+EC0MC2MC+MCmNCiNCqNCsNC0NCyNC2NCEChGCvDCjIC2iVClKCwiVClMCqECuECoHCsCCqCCgEC+DCQC3DCNCgFCeCgDCgmOCg9rCC/7FC97OCPYAPCzECRCrFCnGC/GC/HC7HC51OC9rQCrkQC4BCgBC0BCt/UCruHCt+UC3hVC5/UC9hVC7hVC9jVCnglCCvyyCCn0yCC90yCC10yCCh0yCCjxyCCzyyCCpxyCCg6BC/CCl0yCCvjlCCt2yCChkzCCwCCuCC2BCkC5FgCWABGAhBuBBBACBEBCODCsBBBAEAEDDAFACBBAGAAHBBIAAHCAJAAKAALAAHBAIAAMBANAAOAAHDANAAPBAQAEBBARAAHBARCAHBARAAHBBSACDBATAAHDAHHAUAAHBAUAAHBAUAQDCQBCAUACBBAVAAWAmBBBAXBQBHAYAAHBAZAAaCAHBAbAAcAAdAIBhJCBDAHIAeGAfBCgBBAhBBBiBBQABIAjBAjBIWBFAkBCAHBAlBAAHCCXAPmBAfAwBgBBJ0BBBAnBAMDC+CBClBoBp6ClBpBBApBFApByWvCqBAFjBzkCAHGqBrBCCrBgK0EBJAsBB+CBJHtBIFtBKHtBIHtBIFtBLGuBIHtBYHtBIHtBIHtBIBtBABvBAAwBLDxBAAwBLBtBAByBMBtBABzBAAlBLB0BAB1BAAwBpJA2BDA3BAA4BGA5BtBP6BTAHyZZ7Bw5BvBoBwBAHBA8BAA9BAA+BCEDBA/BAAgCAAhCAAiCBAHCAHIBjCAiDBICDEAHtqesBBTaBnEMBD8BBKCDBAkCAIBEAHBAlCCCBDSBBAmCAAnCAAoCAApCAAmCBAqCAArCAAsCAAtCAOBBAuCAAvCAAwCACDBAxCAOBBAyCYAHr5VZAlmBnBzCoEjBzC8EK0CBO0CBG0CBB0Cq3ByBhB9EVA65CfAgsVfAgCY1CnyehB2C", "tree": undefined };
-var packed_table_6 = { "source": "CCASAADu6pBAADCBr2xBYA", "tree": undefined };
-var packed_table_7 = { "source": "DCASAAaAhkzCIpgHAAh6iBBABAADCBFBBAACzrZVA6pYYA", "tree": undefined };
-var packed_table_8 = { "source": "BBuwBBwFAA", "tree": undefined };
-var packed_table_9 = { "source": "AA", "tree": undefined };
-var packed_table_10 = { "source": "DBCVCAVAC4EqBAAKAAEAAFWABeABiGABDAEvGACiBAHBAeEAgDAAqBDACBACDABAAGCBABABCBASAByCABqEAIlFABlBAJoBA34ClBABAAFAACqBABDAgV1CACFAikCKAFqBACCAgC/FAgC1IACFAClBACFACHABGCAdAC0BABGABAADCABGADDACFAEMAFCABGA0DAANAAQMAlDAAEAACJABAADEAGGBACABFAEAACDAFEAEAARfADBAxZzBA24BkHAGDADBAMlBABAAFAAyoetBASdAkElDADDABsCAUFABCA1ZqBABNAGvCAg6TGAMEApgBZAGZAllBvCAgDjBAEjBA0DKABOABGABBABKABOABGABBAjOAACCABpBABIAlmByBANyBA9CVAKVA64C/BAgrV/BAgBYACYAspZ0CABmCABBACAACBACDABLABCCAFABgCABDACHABGABbABDABEABAADGABzKACYABYABeABYABeABYABeABYABeABYABHA05BJABTAGFAlI9BAykCjCAs/BZAGZAGZA", "tree": undefined };
-var packed_table_11 = { "source": "DBCBAVACG1QAA4ppBBBCCCcABu1xBYBCYB", "tree": undefined };
-var packed_table_12 = { "source": "DBCBAVACK1QAAzvGBBg6iBEBCCCFCBUAB+qZVBKVB6oYYBCYB", "tree": undefined };
-var packed_table_13 = { "source": "DBCVACVCA9NoBAAECBEAACBA3P/FAEBAEAAJBABAA7HGAvGAAFAAxBsBABCBACCACBsBAALFAKKABAAjBAAKUAQAAlDHABJABDAhBCBeaA7CKA6BKAEAACAAYXArBCAsBAAHBAFIApB5BA3BCCEHAEAADGAKBANAAPAA6BAAEDAIAAUBAaAACBA5BAAEBAEBACCADAAeBADAALBA5BAAEEABBAEAAUBAWFABAA6BAACCBACAIAAHBALBAeAA9BAAMAAyBAADAA3BCCABAFCABDAHBALBAdAA6BAACAAGAAFBAUBAcBA5BBAEDAIAAUBAdAAoCAAHCABAA6CAACGALIAiDAACIAJCCAFApCBAbEB3BNABEABBAFKABjBAJAAmDDABFABBACBAZBAECAQDANAACBAGAAPAA+CAAgTCAydCAdBAeBAeBAgCBABGAIAACKADAAFAAtBEAzBAAhCBAiBAA2DCAEBAJAAGCA7GBACAA6BCCAFABCCCHAGJACAAnBAAItBACLAUDAwBCCADABAAFAAoBIAMBAgBDACBABCA4BCCAAADCBABA6BHACBAgCFAyCCABMABGAEAAGAADBAyB+BANAAiBkDA9NCBABALCANCANCANBAMEAIBAKAACAACEAxBEABJABAANAAQMAzBgBAr8CBAxDCA9DAAPAAgDfAvBAA1OAAkBDADEAFAA9CFA9CCA24bAAinBFAuIAAiDDABJABAAcDAwCBAOhBAuCAAXCAmDDADBAIAADAAEAAZBAFAA3EBAaRANAAmBHAZKAuBCAwBAACDACBARAAVBAiCFACBACBAMAAIAAjBAALAAzBCCABACBAFBABAAbAAOBAFBABAAkDEAJCA5DAACAAEAAw5TAAzEQA9RPADAAMPAiBAACAApFAAHAAGAALAAjBCCvBAAtBBAjCAAVCAhQAAiHAA1EEAlgBFABpBABIAmSCABBAFDAoBCAEAAlFBA9RDAmBAAaEABAA7JBAYAA0BFAmCKAxBDA7DAA2BOApBAACBAKCAxBDACBACAAEAAKAAyBCAkBEABHA+BAAMBA0BIAKDACAA/CCACCCAAAGAACAA9EAADHAVBA5BBADAAlBGADEAmCFANECOBA1CHACCABAAXAA0CFABAAEBABBAuHDAGBABBAbBA1CHACCBAAAqDCBCFABAAlDCBCDABEAjIIABBAgIBABAAEAAwEDACBAEAAgBJAoBFACDAIAAJFACCAuBMABBAmGCCABABAApGGABFABAAyCVACGABBABBA6DFADCCACBAFABAAoCBADCBhCAA5IBALBA0BEAFCCXAA1mFQAGOAomLLADCAguCEA7BGAJDA8PCAoBBAiPAA/BQAgCBABBANBA8/PDABGABBA+kDBABDA8yEtBACWAgRCAJPACGAeDA0ECA79B2BAExBAIAAOAAWEABOAwqBGABQACGABBABEAF9BAhBAAgFNAwLAA9BDA7PEA+HBAzHAACAAHBAFAAJAAwOGAtDHAv1CEAhgjYAAe/CAgEvHA", "tree": undefined };
-var packed_table_14 = { "source": "BBAOvyGOACLAlojBAAz2ZAA0BBAkjDEABAAyTAA4wUBAv3dAACAAHBAFAAJAA", "tree": undefined };
-var packed_table_15 = { "source": "CBABCc3gCAA3xEOACLAlojBAA8qZAAaEABAA1KAA0BCA+lBFANEAOBA7ZABhiBEABAAyTAAgMAAjuQLADCAwgDCAoBBAlUBA6vdBAzHAACAAHBAFAAJAA", "tree": undefined };
+var packed_table_0 = { source: "5ECuuBC3IC/BCyHYABCvOSBACmXC3SCmMCBCiGCmKCikzCCkICwDCDC9ECraC+jVC+hVC4hVC8hVCjNC7MC5MCzMC1MC+0yCC20yCC9MCu2yCCwyyCCo0yCChNClNCu/UCi0yCC6/UCpNCrNCu+UCzNCm0yCC0yyCCpECxNCtEC1NCqxyCCkxyCCoFCSCrCCpCCVC9BC/DC9DC7DCxDC9CCrDCPCrFC/ECOCnHC/FCdC/CCjFCg8FC7mMC5mMCnmMCjmMClmMC3lMCpiMCk8kCCoglCCsuHCwjlCC7kPClkPChkPC/jPCxlPC1DCQC16NC56NC96NCh7NC0ECsFCoGCgICgHC8HCvHC/HCvGC/GCvDCjiOC7iOCpiOCriOC1iOC3iOC1jOC9iOC/iOCpjOCxjOCzjOC5jOC7jOClkOChkOCjkOCzkOCpmOC5kOC7kOCllOC3BCfCzBC1iVCviVC/lOCgDC/5BC/8rCCzr9DC1r9DC3r9DC5r9DC7r9DCjr9DClr9DC986DC/86DCh96DCv86DCl96DCvCCtCC1BCjCjI1BAApBABAWCBGCAADBuBEBAFBEECOGAAHBsBECEGAAIAAJCCECAKDAKFAKCALDAKAAMAANCAOCEECAKEAKCAKDCGCAKDAKBAPFAKAAQBAKAAQBAKAAQBOGAARBQEAASBAKAAQBAKDmBEDQEIAKCBTBAKEIEAAUAAVAAWAAXAAYBBZBAaBAbAAcDAZAAdBAeAAfAAgBAAhBBAiBAAjBAAhBAAkBAAlBCAjBBAmBAAnBCAoBHApBCAqBBArBAAqBDAsBAAqBAAtBABuBAAvBFAwBKAxBAAyBmFAzBrBCEDAKDCOSA0BbA1BAC2BAA3BAQCAA4BAICAA5BAB6BBA7BAA8BDA9BAA+BAA/BBWEAAgCAAhCAAiCAAjCBAkCCAKCAK0BfCAPhCBgBEJ0BECMGAAlCB+CExBlBmCAAnCo6CqBoCCCoC4XF/BikCApCAAqCAArCABsCAAtCAAuCAAvCAAwCBAKuHAxCDAyCQAzCyD0EEAA0CAA1CAA2CAA3CAA4CAA5CF+CEAH6CIF6CKH6CIH6CIF6CKA7CAA6CAA8CAA6CAA9CAA6CAA+CAA6CIH6CIB/CADgDABhDABiDABjDABkDCHlDAHmDAHnDAHoDAHpDAH5BAC6CAAqDAArDBAsDAAtDEAuDBAsDDA6CAAvDAAwDBAxDAAyDEAzDDB6CAA0DAA1DCA2DAA3DIB6CAA2DAA3DAA4DAAiCAA5DAA6DKA6CAA7DAA8DBA9DAA+DEA/DxKAgEhBPhEEAKraZiEm6BvBmCBAKDAjEAAkEBEGGAKCAKKiDEICGEAKMlBlEBAlEFAlEzoesBETaEnEMED8BEKCGCIEEAKECEAAmECSELOEECGCOEaAK8aAnEcvCoEg6TApEAAqEAArEAAsEAAtEAAuEAAvEMAwEAAxEAAyEAAzEAA0EphBZCtmBnB1EoEjB1E7EK2EBO2EBG2EBB2Ej4ByB5B9DVC65CfCgsVfC7BY3EuyehB4E", tree: undefined };
+var packed_table_1 = { source: "CCAYAADv6pBAADCBl3xBYA", tree: undefined };
+var packed_table_2 = { source: "CCAYAAI7IAAoGAAlxGAAi6iBCBDCBFAA0sZVA1pYYA", tree: undefined };
+var packed_table_3 = { source: "UBmFB8EB4wBBwwBBk1CBizBB0wBB8rBVmxBABy5BBk0BBmxBBsEByEB4EBoFBs0CBqzCB2zCB6zCmB/CAApDABmFAC/MADfAD2OAEuoGAFAADABGAAH1FGIpBvBJCCJBBKEAJFCJBBKEAJFBDCAKAADKBDAALBAKAADKCJBBKEAJj42BAMAANAAOABMABPMAQAARAASAAQAAT", tree: undefined };
+var packed_table_4 = { source: "GBiwBBgwBBk0BBy5BByEB4EQwYAAfAAh9GABBAABACgDADPADKABAAADACKABAAADACPADr42BAEAAF", tree: undefined };
+var packed_table_5 = { source: "3CCgCSCACtMYACCxHCkNC8MCCC6MC+EC0MC2MC+MCmNCiNCqNCsNC0NCyNC2NCEChGCvDCjIC2iVClKCwiVClMCqECuECoHCsCCqCCgEC+DCQC3DCNCgFCeCgDCgmOCg9rCC/7FC97OCPYAPCzECRCrFCnGC/GC/HC7HC51OC9rQCrkQC4BCgBC0BCt/UCruHCt+UC3hVC5/UC9hVC7hVC9jVCnglCCvyyCCn0yCC90yCC10yCCh0yCCjxyCCzyyCCpxyCCg6BC/CCl0yCCvjlCCt2yCChkzCCwCCuCC2BCkC5FgCWABGAhBuBBBACBEBCODCsBBBAEAEDDAFACBBAGAAHBBIAAHCAJAAKAALAAHBAIAAMBANAAOAAHDANAAPBAQAEBBARAAHBARCAHBARAAHBBSACDBATAAHDAHHAUAAHBAUAAHBAUAQDCQBCAUACBBAVAAWAmBBBAXBQBHAYAAHBAZAAaCAHBAbAAcAAdAIBhJCBDAHIAeGAfBCgBBAhBBBiBBQABIAjBAjBIWBFAkBCAHBAlBAAHCCXAPmBAfAwBgBBJ0BBBAnBAMDC+CBClBoBp6ClBpBBApBFApByWvCqBAFjBzkCAHGqBrBCCrBgK0EBJAsBB+CBJHtBIFtBKHtBIHtBIFtBLGuBIHtBYHtBIHtBIHtBIBtBABvBAAwBLDxBAAwBLBtBAByBMBtBABzBAAlBLB0BAB1BAAwBpJA2BDA3BAA4BGA5BtBP6BTAHyZZ7Bw5BvBoBwBAHBA8BAA9BAA+BCEDBA/BAAgCAAhCAAiCBAHCAHIBjCAiDBICDEAHtqesBBTaBnEMBD8BBKCDBAkCAIBEAHBAlCCCBDSBBAmCAAnCAAoCAApCAAmCBAqCAArCAAsCAAtCAOBBAuCAAvCAAwCACDBAxCAOBBAyCYAHr5VZAlmBnBzCoEjBzC8EK0CBO0CBG0CBB0Cq3ByBhB9EVA65CfAgsVfAgCY1CnyehB2C", tree: undefined };
+var packed_table_6 = { source: "CCASAADu6pBAADCBr2xBYA", tree: undefined };
+var packed_table_7 = { source: "DCASAAaAhkzCIpgHAAh6iBBABAADCBFBBAACzrZVA6pYYA", tree: undefined };
+var packed_table_8 = { source: "BBuwBBwFAA", tree: undefined };
+var packed_table_9 = { source: "AA", tree: undefined };
+var packed_table_10 = { source: "DBCVCAVAC4EqBAAKAAEAAFWABeABiGABDAEvGACiBAHBAeEAgDAAqBDACBACDABAAGCBABABCBASAByCABqEAIlFABlBAJoBA34ClBABAAFAACqBABDAgV1CACFAikCKAFqBACCAgC/FAgC1IACFAClBACFACHABGCAdAC0BABGABAADCABGADDACFAEMAFCABGA0DAANAAQMAlDAAEAACJABAADEAGGBACABFAEAACDAFEAEAARfADBAxZzBA24BkHAGDADBAMlBABAAFAAyoetBASdAkElDADDABsCAUFABCA1ZqBABNAGvCAg6TGAMEApgBZAGZAllBvCAgDjBAEjBA0DKABOABGABBABKABOABGABBAjOAACCABpBABIAlmByBANyBA9CVAKVA64C/BAgrV/BAgBYACYAspZ0CABmCABBACAACBACDABLABCCAFABgCABDACHABGABbABDABEABAADGABzKACYABYABeABYABeABYABeABYABeABYABHA05BJABTAGFAlI9BAykCjCAs/BZAGZAGZA", tree: undefined };
+var packed_table_11 = { source: "DBCBAVACG1QAA4ppBBBCCCcABu1xBYBCYB", tree: undefined };
+var packed_table_12 = { source: "DBCBAVACK1QAAzvGBBg6iBEBCCCFCBUAB+qZVBKVB6oYYBCYB", tree: undefined };
+var packed_table_13 = { source: "DBCVACVCA9NoBAAECBEAACBA3P/FAEBAEAAJBABAA7HGAvGAAFAAxBsBABCBACCACBsBAALFAKKABAAjBAAKUAQAAlDHABJABDAhBCBeaA7CKA6BKAEAACAAYXArBCAsBAAHBAFIApB5BA3BCCEHAEAADGAKBANAAPAA6BAAEDAIAAUBAaAACBA5BAAEBAEBACCADAAeBADAALBA5BAAEEABBAEAAUBAWFABAA6BAACCBACAIAAHBALBAeAA9BAAMAAyBAADAA3BCCABAFCABDAHBALBAdAA6BAACAAGAAFBAUBAcBA5BBAEDAIAAUBAdAAoCAAHCABAA6CAACGALIAiDAACIAJCCAFApCBAbEB3BNABEABBAFKABjBAJAAmDDABFABBACBAZBAECAQDANAACBAGAAPAA+CAAgTCAydCAdBAeBAeBAgCBABGAIAACKADAAFAAtBEAzBAAhCBAiBAA2DCAEBAJAAGCA7GBACAA6BCCAFABCCCHAGJACAAnBAAItBACLAUDAwBCCADABAAFAAoBIAMBAgBDACBABCA4BCCAAADCBABA6BHACBAgCFAyCCABMABGAEAAGAADBAyB+BANAAiBkDA9NCBABALCANCANCANBAMEAIBAKAACAACEAxBEABJABAANAAQMAzBgBAr8CBAxDCA9DAAPAAgDfAvBAA1OAAkBDADEAFAA9CFA9CCA24bAAinBFAuIAAiDDABJABAAcDAwCBAOhBAuCAAXCAmDDADBAIAADAAEAAZBAFAA3EBAaRANAAmBHAZKAuBCAwBAACDACBARAAVBAiCFACBACBAMAAIAAjBAALAAzBCCABACBAFBABAAbAAOBAFBABAAkDEAJCA5DAACAAEAAw5TAAzEQA9RPADAAMPAiBAACAApFAAHAAGAALAAjBCCvBAAtBBAjCAAVCAhQAAiHAA1EEAlgBFABpBABIAmSCABBAFDAoBCAEAAlFBA9RDAmBAAaEABAA7JBAYAA0BFAmCKAxBDA7DAA2BOApBAACBAKCAxBDACBACAAEAAKAAyBCAkBEABHA+BAAMBA0BIAKDACAA/CCACCCAAAGAACAA9EAADHAVBA5BBADAAlBGADEAmCFANECOBA1CHACCABAAXAA0CFABAAEBABBAuHDAGBABBAbBA1CHACCBAAAqDCBCFABAAlDCBCDABEAjIIABBAgIBABAAEAAwEDACBAEAAgBJAoBFACDAIAAJFACCAuBMABBAmGCCABABAApGGABFABAAyCVACGABBABBA6DFADCCACBAFABAAoCBADCBhCAA5IBALBA0BEAFCCXAA1mFQAGOAomLLADCAguCEA7BGAJDA8PCAoBBAiPAA/BQAgCBABBANBA8/PDABGABBA+kDBABDA8yEtBACWAgRCAJPACGAeDA0ECA79B2BAExBAIAAOAAWEABOAwqBGABQACGABBABEAF9BAhBAAgFNAwLAA9BDA7PEA+HBAzHAACAAHBAFAAJAAwOGAtDHAv1CEAhgjYAAe/CAgEvHA", tree: undefined };
+var packed_table_14 = { source: "BBAOvyGOACLAlojBAAz2ZAA0BBAkjDEABAAyTAA4wUBAv3dAACAAHBAFAAJAA", tree: undefined };
+var packed_table_15 = { source: "CBABCc3gCAA3xEOACLAlojBAA8qZAAaEABAA1KAA0BCA+lBFANEAOBA7ZABhiBEABAAyTAAgMAAjuQLADCAwgDCAoBBAlUBA6vdBAzHAACAAHBAFAAJAA", tree: undefined };
 function packed_ascii_0(code) {
   if (numericRelation("<", code, 97)) {
     return code;
@@ -1436,13 +1436,13 @@ function characters(code) {
 }
 function tables(version) {
   if (version === 15.1) {
-    return { "upper": [unicode_case_data_upper_0_151, unicode_case_data_upper_1_151, unicode_case_data_upper_2_151], "lower": [unicode_case_data_lower_0_151, unicode_case_data_lower_1_151, unicode_case_data_lower_2_151], "cased": unicode_case_data_cased_151, "ignorable": unicode_case_data_case_ignorable_151 };
+    return { upper: [unicode_case_data_upper_0_151, unicode_case_data_upper_1_151, unicode_case_data_upper_2_151], lower: [unicode_case_data_lower_0_151, unicode_case_data_lower_1_151, unicode_case_data_lower_2_151], cased: unicode_case_data_cased_151, ignorable: unicode_case_data_case_ignorable_151 };
   } else {
     if (version === 16) {
-      return { "upper": [unicode_case_data_upper_0_160, unicode_case_data_upper_1_160, unicode_case_data_upper_2_160], "lower": [unicode_case_data_lower_0_160, unicode_case_data_lower_1_160, unicode_case_data_lower_2_160], "cased": unicode_case_data_cased_160, "ignorable": unicode_case_data_case_ignorable_160 };
+      return { upper: [unicode_case_data_upper_0_160, unicode_case_data_upper_1_160, unicode_case_data_upper_2_160], lower: [unicode_case_data_lower_0_160, unicode_case_data_lower_1_160, unicode_case_data_lower_2_160], cased: unicode_case_data_cased_160, ignorable: unicode_case_data_case_ignorable_160 };
     } else {
       if (version === 17) {
-        return { "upper": [unicode_case_data_upper_0_17, unicode_case_data_upper_1_17, unicode_case_data_upper_2_17], "lower": [unicode_case_data_lower_0_17, unicode_case_data_lower_1_17, unicode_case_data_lower_2_17], "cased": unicode_case_data_cased_17, "ignorable": unicode_case_data_case_ignorable_17 };
+        return { upper: [unicode_case_data_upper_0_17, unicode_case_data_upper_1_17, unicode_case_data_upper_2_17], lower: [unicode_case_data_lower_0_17, unicode_case_data_lower_1_17, unicode_case_data_lower_2_17], cased: unicode_case_data_cased_17, ignorable: unicode_case_data_case_ignorable_17 };
       } else {
         return ((__eliscript_value_1) => {
           throw __eliscript_value_1;
@@ -1526,9 +1526,9 @@ function profile_method(name, upper, rules, string_constructor, function_prototy
       return;
     };
     Object.setPrototypeOf(target, function_prototype);
-    Object.defineProperty(target, "name", { "value": name, "configurable": true });
-    Object.defineProperty(target, "length", { "value": 0, "configurable": true });
-    return new globalThis.Proxy(target, { "apply": (ignored, receiver, arguments$) => {
+    Object.defineProperty(target, "name", { value: name, configurable: true });
+    Object.defineProperty(target, "length", { value: 0, configurable: true });
+    return new globalThis.Proxy(target, { apply: (ignored, receiver, arguments$) => {
       if (receiver == null) {
         ((__eliscript_value_2) => {
           throw __eliscript_value_2;
@@ -1582,9 +1582,9 @@ function installUnicodeCaseProfile(version, ...arguments$) {
           {
             let upper = profile_method("toUpperCase", true, rules, string_constructor, function_prototype, type_error);
             let lower = profile_method("toLowerCase", false, rules, string_constructor, function_prototype, type_error);
-            let state = Object.freeze({ "version": version, "upper": upper, "lower": lower });
-            Object.defineProperty(prototype, "toUpperCase", { "value": upper, "writable": true, "enumerable": false, "configurable": true });
-            Object.defineProperty(prototype, "toLowerCase", { "value": lower, "writable": true, "enumerable": false, "configurable": true });
+            let state = Object.freeze({ version, upper, lower });
+            Object.defineProperty(prototype, "toUpperCase", { value: upper, writable: true, enumerable: false, configurable: true });
+            Object.defineProperty(prototype, "toLowerCase", { value: lower, writable: true, enumerable: false, configurable: true });
             (__eliscript_tdz_ready_04 === true ? installed : tdz("installed"))["set"](prototype, state);
             return state;
           }
@@ -1716,7 +1716,7 @@ function createPopupMenu(options) {
         }
       }
     });
-    return { "close": close, "destroy": () => {
+    return { close, destroy: () => {
       return listeners["forEach"]((remove) => {
         return remove();
       });
@@ -1727,5 +1727,5 @@ export {
   createPopupMenu
 };
 
-//# debugId=DB10612748A8003664756E2164756E21
+//# debugId=0283A0D2B7BF700C64756E2164756E21
 //# sourceMappingURL=popup-menu.mjs.map

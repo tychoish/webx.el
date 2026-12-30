@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  initDisplayMenu,
   initMobileShell,
   installKeyboardInset,
   isMobileViewport,
@@ -182,5 +183,47 @@ describe("webx.mobile", () => {
     expect(activated).toEqual(["b"]);
     expect(vvListeners.resize.length).toBe(0);
     expect(vvListeners.scroll.length).toBe(0);
+  });
+
+  test("initDisplayMenu supports extraRoot, custom restore, and onChange", () => {
+    const root = makeEl({ "data-controls-display": "icons" });
+    const docEl = makeEl();
+    const menu = makeEl();
+    menu.open = false;
+    menu.contains = () => true;
+    const darkBtn = makeEl({ "data-webx-theme-choice": "dark" });
+    const lightBtn = makeEl({ "data-webx-theme-choice": "light" });
+    const iconsBtn = makeEl({ "data-webx-controls-choice": "icons" });
+    const bothBtn = makeEl({ "data-webx-controls-choice": "both" });
+    const changes = [];
+    const doc = {
+      documentElement: docEl,
+      querySelector(sel) {
+        return sel === ".webx-display-menu" ? menu : null;
+      },
+      querySelectorAll(sel) {
+        if (sel === "[data-webx-theme-choice]") return [lightBtn, darkBtn];
+        if (sel === "[data-webx-controls-choice]") return [iconsBtn, bothBtn];
+        return [];
+      },
+      addEventListener() {},
+    };
+    initDisplayMenu({
+      document: doc,
+      window: {},
+      root,
+      extraRoot: docEl,
+      menu,
+      restore: (attr) => (attr === "data-theme" ? "dark" : null),
+      onChange: (attr, val) => changes.push([attr, val]),
+    });
+    expect(root.getAttribute("data-theme")).toBe("dark");
+    expect(docEl.getAttribute("data-theme")).toBe("dark");
+    expect(darkBtn.getAttribute("aria-checked")).toBe("true");
+    expect(root.getAttribute("data-controls-display")).toBe("icons");
+    expect(iconsBtn.getAttribute("aria-checked")).toBe("true");
+    bothBtn.click();
+    expect(changes).toEqual([["data-controls-display", "both"]]);
+    expect(bothBtn.getAttribute("aria-checked")).toBe("true");
   });
 });

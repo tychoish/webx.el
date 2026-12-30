@@ -7,7 +7,7 @@ __eliscript_tdz_ready_1 = true;
 function tdz(name) {
   return ((__eliscript_value_1) => {
     throw __eliscript_value_1;
-  })(new (__eliscript_tdz_ready_0 === true ? reference_error_type : tdz("reference_error_type"))(String("Cannot access '") + String(name) + String("' before initialization")));
+  })(new (__eliscript_tdz_ready_0 === true ? reference_error_type : (tdz("reference_error_type")))(String("Cannot access '") + String(name) + String("' before initialization")));
 }
 
 // node_modules/eliscript/runtime/number-radix.mjs
@@ -315,7 +315,7 @@ var weakDelete = globalThis.WeakSet["prototype"]["delete"];
 __eliscript_tdz_ready_20 = true;
 var active = new globalThis.WeakSet;
 __eliscript_tdz_ready_21 = true;
-var active_state = { "root": null };
+var active_state = { root: null };
 __eliscript_tdz_ready_22 = true;
 var no_arguments = Object.freeze([]);
 __eliscript_tdz_ready_23 = true;
@@ -340,8 +340,8 @@ function callable_p(value) {
 function cycle() {
   {
     let message = "cyclic array text conversion";
-    let error = new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : tdz("TypeErrorClass"))(message);
-    error["eliscriptDiagnostic"] = { "format": "eliscript-diagnostic", "code": "ELI-RT0009", "severity": "error", "phase": "runtime", "message": message };
+    let error = new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : (tdz("TypeErrorClass")))(message);
+    error["eliscriptDiagnostic"] = { format: "eliscript-diagnostic", code: "ELI-RT0009", severity: "error", phase: "runtime", message };
     return ((__eliscript_value_1) => {
       throw __eliscript_value_1;
     })(error);
@@ -361,7 +361,7 @@ function primitive(value) {
           } else {
             return ((__eliscript_value_2) => {
               throw __eliscript_value_2;
-            })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : tdz("TypeErrorClass"))("Cannot convert object to primitive value"));
+            })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : (tdz("TypeErrorClass")))("Cannot convert object to primitive value"));
           }
         }
       } else {
@@ -388,7 +388,7 @@ function primitive(value) {
           } else {
             return ((__eliscript_value_3) => {
               throw __eliscript_value_3;
-            })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : tdz("TypeErrorClass"))("Cannot convert object to primitive value"));
+            })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : (tdz("TypeErrorClass")))("Cannot convert object to primitive value"));
           }
         }
       }
@@ -404,7 +404,7 @@ function text(value) {
       if (typeof_value(result) === "symbol") {
         ((__eliscript_value_4) => {
           throw __eliscript_value_4;
-        })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : tdz("TypeErrorClass"))("Cannot convert a Symbol value to a string"));
+        })(new (__eliscript_tdz_ready_162 === true ? TypeErrorClass : (tdz("TypeErrorClass")))("Cannot convert a Symbol value to a string"));
       }
       return (__eliscript_tdz_ready_142 === true ? string : tdz("string"))(result);
     }
@@ -483,7 +483,7 @@ function argumentTail(args, start) {
     let result = [];
     let index = start;
     while (index < args["length"]) {
-      (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(result, result["length"], { "value": args[index], "writable": true, "enumerable": true, "configurable": true });
+      (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(result, result["length"], { value: args[index], writable: true, enumerable: true, configurable: true });
       index = index + 1;
     }
     return result;
@@ -496,7 +496,7 @@ function joinArguments(first, second) {
     let total = first["length"] + second["length"];
     let index = 0;
     while (index < total) {
-      (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(result, index, { "value": index < first_len ? first[index] : second[index - first_len], "writable": true, "enumerable": true, "configurable": true });
+      (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(result, index, { value: index < first_len ? first[index] : second[index - first_len], writable: true, enumerable: true, configurable: true });
       index = index + 1;
     }
     return result;
@@ -603,9 +603,9 @@ function dispatch(initial_method, initial_receiver, initial_args) {
                             let invoke = (...values) => {
                               return dispatch(target, bound_receiver, joinArguments(prefix, values));
                             };
-                            (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(invoke, __eliscript_tdz_ready_9 === true ? hasInstance : tdz("hasInstance"), { "value": (value) => {
+                            (__eliscript_tdz_ready_4 === true ? define : tdz("define"))(invoke, __eliscript_tdz_ready_9 === true ? hasInstance : tdz("hasInstance"), { value: (value) => {
                               return instance_of_p(value, target);
-                            }, "configurable": true });
+                            }, configurable: true });
                             {
                               let result = (__eliscript_tdz_ready_02 === true ? apply_fn2 : tdz("apply_fn"))(__eliscript_tdz_ready_3 === true ? functionBind : tdz("functionBind"), invoke, [undefined]);
                               let keys = (__eliscript_tdz_ready_8 === true ? ownKeys : tdz("ownKeys"))(bound);
@@ -735,7 +735,7 @@ function numericPrimitive(value) {
           } else {
             return ((__eliscript_value_1) => {
               throw __eliscript_value_1;
-            })(new (__eliscript_tdz_ready_42 === true ? numeric_error : tdz("numeric_error"))("Cannot convert object to primitive value"));
+            })(new (__eliscript_tdz_ready_42 === true ? numeric_error : (tdz("numeric_error")))("Cannot convert object to primitive value"));
           }
         }
       } else {
@@ -759,7 +759,7 @@ function numericPrimitive(value) {
           if (!__eliscript_truthy3(done)) {
             ((__eliscript_value_2) => {
               throw __eliscript_value_2;
-            })(new (__eliscript_tdz_ready_42 === true ? numeric_error : tdz("numeric_error"))("Cannot convert object to primitive value"));
+            })(new (__eliscript_tdz_ready_42 === true ? numeric_error : (tdz("numeric_error")))("Cannot convert object to primitive value"));
           }
           return result;
         }
@@ -837,7 +837,7 @@ function implicitNumber(value) {
       if (host_typeof(primitive) === "bigint") {
         ((__eliscript_value_3) => {
           throw __eliscript_value_3;
-        })(new (__eliscript_tdz_ready_42 === true ? numeric_error : tdz("numeric_error"))("Cannot convert a BigInt value to a number"));
+        })(new (__eliscript_tdz_ready_42 === true ? numeric_error : (tdz("numeric_error")))("Cannot convert a BigInt value to a number"));
       }
       if (host_typeof(primitive) === "string") {
         return toNumber(primitive);
@@ -1106,7 +1106,7 @@ function valueType(value) {
 }
 // node_modules/eliscript/runtime/unicode-case-data.mjs
 var __eliscript_truthy4 = (value) => value !== false && value != null;
-var packed_digits = { "A": 0, "B": 1, "C": 2, "D": 3, "E": 4, "F": 5, "G": 6, "H": 7, "I": 8, "J": 9, "K": 10, "L": 11, "M": 12, "N": 13, "O": 14, "P": 15, "Q": 16, "R": 17, "S": 18, "T": 19, "U": 20, "V": 21, "W": 22, "X": 23, "Y": 24, "Z": 25, "a": 26, "b": 27, "c": 28, "d": 29, "e": 30, "f": 31, "g": 32, "h": 33, "i": 34, "j": 35, "k": 36, "l": 37, "m": 38, "n": 39, "o": 40, "p": 41, "q": 42, "r": 43, "s": 44, "t": 45, "u": 46, "v": 47, "w": 48, "x": 49, "y": 50, "z": 51, "0": 52, "1": 53, "2": 54, "3": 55, "4": 56, "5": 57, "6": 58, "7": 59, "8": 60, "9": 61, "+": 62, "/": 63 };
+var packed_digits = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, I: 8, J: 9, K: 10, L: 11, M: 12, N: 13, O: 14, P: 15, Q: 16, R: 17, S: 18, T: 19, U: 20, V: 21, W: 22, X: 23, Y: 24, Z: 25, a: 26, b: 27, c: 28, d: 29, e: 30, f: 31, g: 32, h: 33, i: 34, j: 35, k: 36, l: 37, m: 38, n: 39, o: 40, p: 41, q: 42, r: 43, s: 44, t: 45, u: 46, v: 47, w: 48, x: 49, y: 50, z: 51, "0": 52, "1": 53, "2": 54, "3": 55, "4": 56, "5": 57, "6": 58, "7": 59, "8": 60, "9": 61, "+": 62, "/": 63 };
 function packed_word(state) {
   {
     let answer = 0;
@@ -1146,7 +1146,7 @@ function packed_node(state, count) {
       let high = low + packed_word(state);
       let pattern = state["patterns"][packed_word(state)];
       state["end"] = high;
-      return { "low": low, "high": high, "pattern": pattern, "left": left, "right": packed_node(state, numericDecrement(numericSub(count, left_count))) };
+      return { low, high, pattern, left, right: packed_node(state, numericDecrement(numericSub(count, left_count))) };
     }
   }
 }
@@ -1158,7 +1158,7 @@ function packed_root(table) {
     } else {
       {
         let patterns = [];
-        let state = { "source": table["source"], "position": 0, "end": 127, "patterns": patterns };
+        let state = { source: table["source"], position: 0, end: 127, patterns };
         let count = packed_word(state);
         let index = 0;
         while (numericRelation("<", index, count)) {
@@ -1166,7 +1166,7 @@ function packed_root(table) {
             let tag = packed_word(state);
             let first = packed_signed(state);
             let second = numericRelation("<", tag, 16) ? first : packed_signed(state);
-            patterns[index] = { "tag": tag, "first": first, "second": second };
+            patterns[index] = { tag, first, second };
           }
           index = index + 1;
         }
@@ -1221,22 +1221,22 @@ function packed_lookup(table, code, fallback) {
     return answer;
   }
 }
-var packed_table_0 = { "source": "5ECuuBC3IC/BCyHYABCvOSBACmXC3SCmMCBCiGCmKCikzCCkICwDCDC9ECraC+jVC+hVC4hVC8hVCjNC7MC5MCzMC1MC+0yCC20yCC9MCu2yCCwyyCCo0yCChNClNCu/UCi0yCC6/UCpNCrNCu+UCzNCm0yCC0yyCCpECxNCtEC1NCqxyCCkxyCCoFCSCrCCpCCVC9BC/DC9DC7DCxDC9CCrDCPCrFC/ECOCnHC/FCdC/CCjFCg8FC7mMC5mMCnmMCjmMClmMC3lMCpiMCk8kCCoglCCsuHCwjlCC7kPClkPChkPC/jPCxlPC1DCQC16NC56NC96NCh7NC0ECsFCoGCgICgHC8HCvHC/HCvGC/GCvDCjiOC7iOCpiOCriOC1iOC3iOC1jOC9iOC/iOCpjOCxjOCzjOC5jOC7jOClkOChkOCjkOCzkOCpmOC5kOC7kOCllOC3BCfCzBC1iVCviVC/lOCgDC/5BC/8rCCzr9DC1r9DC3r9DC5r9DC7r9DCjr9DClr9DC986DC/86DCh96DCv86DCl96DCvCCtCC1BCjCjI1BAApBABAWCBGCAADBuBEBAFBEECOGAAHBsBECEGAAIAAJCCECAKDAKFAKCALDAKAAMAANCAOCEECAKEAKCAKDCGCAKDAKBAPFAKAAQBAKAAQBAKAAQBOGAARBQEAASBAKAAQBAKDmBEDQEIAKCBTBAKEIEAAUAAVAAWAAXAAYBBZBAaBAbAAcDAZAAdBAeAAfAAgBAAhBBAiBAAjBAAhBAAkBAAlBCAjBBAmBAAnBCAoBHApBCAqBBArBAAqBDAsBAAqBAAtBABuBAAvBFAwBKAxBAAyBmFAzBrBCEDAKDCOSA0BbA1BAC2BAA3BAQCAA4BAICAA5BAB6BBA7BAA8BDA9BAA+BAA/BBWEAAgCAAhCAAiCAAjCBAkCCAKCAK0BfCAPhCBgBEJ0BECMGAAlCB+CExBlBmCAAnCo6CqBoCCCoC4XF/BikCApCAAqCAArCABsCAAtCAAuCAAvCAAwCBAKuHAxCDAyCQAzCyD0EEAA0CAA1CAA2CAA3CAA4CAA5CF+CEAH6CIF6CKH6CIH6CIF6CKA7CAA6CAA8CAA6CAA9CAA6CAA+CAA6CIH6CIB/CADgDABhDABiDABjDABkDCHlDAHmDAHnDAHoDAHpDAH5BAC6CAAqDAArDBAsDAAtDEAuDBAsDDA6CAAvDAAwDBAxDAAyDEAzDDB6CAA0DAA1DCA2DAA3DIB6CAA2DAA3DAA4DAAiCAA5DAA6DKA6CAA7DAA8DBA9DAA+DEA/DxKAgEhBPhEEAKraZiEm6BvBmCBAKDAjEAAkEBEGGAKCAKKiDEICGEAKMlBlEBAlEFAlEzoesBETaEnEMED8BEKCGCIEEAKECEAAmECSELOEECGCOEaAK8aAnEcvCoEg6TApEAAqEAArEAAsEAAtEAAuEAAvEMAwEAAxEAAyEAAzEAA0EphBZCtmBnB1EoEjB1E7EK2EBO2EBG2EBB2Ej4ByB5B9DVC65CfCgsVfC7BY3EuyehB4E", "tree": undefined };
-var packed_table_1 = { "source": "CCAYAADv6pBAADCBl3xBYA", "tree": undefined };
-var packed_table_2 = { "source": "CCAYAAI7IAAoGAAlxGAAi6iBCBDCBFAA0sZVA1pYYA", "tree": undefined };
-var packed_table_3 = { "source": "UBmFB8EB4wBBwwBBk1CBizBB0wBB8rBVmxBABy5BBk0BBmxBBsEByEB4EBoFBs0CBqzCB2zCB6zCmB/CAApDABmFAC/MADfAD2OAEuoGAFAADABGAAH1FGIpBvBJCCJBBKEAJFCJBBKEAJFBDCAKAADKBDAALBAKAADKCJBBKEAJj42BAMAANAAOABMABPMAQAARAASAAQAAT", "tree": undefined };
-var packed_table_4 = { "source": "GBiwBBgwBBk0BBy5BByEB4EQwYAAfAAh9GABBAABACgDADPADKABAAADACKABAAADACPADr42BAEAAF", "tree": undefined };
-var packed_table_5 = { "source": "3CCgCSCACtMYACCxHCkNC8MCCC6MC+EC0MC2MC+MCmNCiNCqNCsNC0NCyNC2NCEChGCvDCjIC2iVClKCwiVClMCqECuECoHCsCCqCCgEC+DCQC3DCNCgFCeCgDCgmOCg9rCC/7FC97OCPYAPCzECRCrFCnGC/GC/HC7HC51OC9rQCrkQC4BCgBC0BCt/UCruHCt+UC3hVC5/UC9hVC7hVC9jVCnglCCvyyCCn0yCC90yCC10yCCh0yCCjxyCCzyyCCpxyCCg6BC/CCl0yCCvjlCCt2yCChkzCCwCCuCC2BCkC5FgCWABGAhBuBBBACBEBCODCsBBBAEAEDDAFACBBAGAAHBBIAAHCAJAAKAALAAHBAIAAMBANAAOAAHDANAAPBAQAEBBARAAHBARCAHBARAAHBBSACDBATAAHDAHHAUAAHBAUAAHBAUAQDCQBCAUACBBAVAAWAmBBBAXBQBHAYAAHBAZAAaCAHBAbAAcAAdAIBhJCBDAHIAeGAfBCgBBAhBBBiBBQABIAjBAjBIWBFAkBCAHBAlBAAHCCXAPmBAfAwBgBBJ0BBBAnBAMDC+CBClBoBp6ClBpBBApBFApByWvCqBAFjBzkCAHGqBrBCCrBgK0EBJAsBB+CBJHtBIFtBKHtBIHtBIFtBLGuBIHtBYHtBIHtBIHtBIBtBABvBAAwBLDxBAAwBLBtBAByBMBtBABzBAAlBLB0BAB1BAAwBpJA2BDA3BAA4BGA5BtBP6BTAHyZZ7Bw5BvBoBwBAHBA8BAA9BAA+BCEDBA/BAAgCAAhCAAiCBAHCAHIBjCAiDBICDEAHtqesBBTaBnEMBD8BBKCDBAkCAIBEAHBAlCCCBDSBBAmCAAnCAAoCAApCAAmCBAqCAArCAAsCAAtCAOBBAuCAAvCAAwCACDBAxCAOBBAyCYAHr5VZAlmBnBzCoEjBzC8EK0CBO0CBG0CBB0Cq3ByBhB9EVA65CfAgsVfAgCY1CnyehB2C", "tree": undefined };
-var packed_table_6 = { "source": "CCASAADu6pBAADCBr2xBYA", "tree": undefined };
-var packed_table_7 = { "source": "DCASAAaAhkzCIpgHAAh6iBBABAADCBFBBAACzrZVA6pYYA", "tree": undefined };
-var packed_table_8 = { "source": "BBuwBBwFAA", "tree": undefined };
-var packed_table_9 = { "source": "AA", "tree": undefined };
-var packed_table_10 = { "source": "DBCVCAVAC4EqBAAKAAEAAFWABeABiGABDAEvGACiBAHBAeEAgDAAqBDACBACDABAAGCBABABCBASAByCABqEAIlFABlBAJoBA34ClBABAAFAACqBABDAgV1CACFAikCKAFqBACCAgC/FAgC1IACFAClBACFACHABGCAdAC0BABGABAADCABGADDACFAEMAFCABGA0DAANAAQMAlDAAEAACJABAADEAGGBACABFAEAACDAFEAEAARfADBAxZzBA24BkHAGDADBAMlBABAAFAAyoetBASdAkElDADDABsCAUFABCA1ZqBABNAGvCAg6TGAMEApgBZAGZAllBvCAgDjBAEjBA0DKABOABGABBABKABOABGABBAjOAACCABpBABIAlmByBANyBA9CVAKVA64C/BAgrV/BAgBYACYAspZ0CABmCABBACAACBACDABLABCCAFABgCABDACHABGABbABDABEABAADGABzKACYABYABeABYABeABYABeABYABeABYABHA05BJABTAGFAlI9BAykCjCAs/BZAGZAGZA", "tree": undefined };
-var packed_table_11 = { "source": "DBCBAVACG1QAA4ppBBBCCCcABu1xBYBCYB", "tree": undefined };
-var packed_table_12 = { "source": "DBCBAVACK1QAAzvGBBg6iBEBCCCFCBUAB+qZVBKVB6oYYBCYB", "tree": undefined };
-var packed_table_13 = { "source": "DBCVACVCA9NoBAAECBEAACBA3P/FAEBAEAAJBABAA7HGAvGAAFAAxBsBABCBACCACBsBAALFAKKABAAjBAAKUAQAAlDHABJABDAhBCBeaA7CKA6BKAEAACAAYXArBCAsBAAHBAFIApB5BA3BCCEHAEAADGAKBANAAPAA6BAAEDAIAAUBAaAACBA5BAAEBAEBACCADAAeBADAALBA5BAAEEABBAEAAUBAWFABAA6BAACCBACAIAAHBALBAeAA9BAAMAAyBAADAA3BCCABAFCABDAHBALBAdAA6BAACAAGAAFBAUBAcBA5BBAEDAIAAUBAdAAoCAAHCABAA6CAACGALIAiDAACIAJCCAFApCBAbEB3BNABEABBAFKABjBAJAAmDDABFABBACBAZBAECAQDANAACBAGAAPAA+CAAgTCAydCAdBAeBAeBAgCBABGAIAACKADAAFAAtBEAzBAAhCBAiBAA2DCAEBAJAAGCA7GBACAA6BCCAFABCCCHAGJACAAnBAAItBACLAUDAwBCCADABAAFAAoBIAMBAgBDACBABCA4BCCAAADCBABA6BHACBAgCFAyCCABMABGAEAAGAADBAyB+BANAAiBkDA9NCBABALCANCANCANBAMEAIBAKAACAACEAxBEABJABAANAAQMAzBgBAr8CBAxDCA9DAAPAAgDfAvBAA1OAAkBDADEAFAA9CFA9CCA24bAAinBFAuIAAiDDABJABAAcDAwCBAOhBAuCAAXCAmDDADBAIAADAAEAAZBAFAA3EBAaRANAAmBHAZKAuBCAwBAACDACBARAAVBAiCFACBACBAMAAIAAjBAALAAzBCCABACBAFBABAAbAAOBAFBABAAkDEAJCA5DAACAAEAAw5TAAzEQA9RPADAAMPAiBAACAApFAAHAAGAALAAjBCCvBAAtBBAjCAAVCAhQAAiHAA1EEAlgBFABpBABIAmSCABBAFDAoBCAEAAlFBA9RDAmBAAaEABAA7JBAYAA0BFAmCKAxBDA7DAA2BOApBAACBAKCAxBDACBACAAEAAKAAyBCAkBEABHA+BAAMBA0BIAKDACAA/CCACCCAAAGAACAA9EAADHAVBA5BBADAAlBGADEAmCFANECOBA1CHACCABAAXAA0CFABAAEBABBAuHDAGBABBAbBA1CHACCBAAAqDCBCFABAAlDCBCDABEAjIIABBAgIBABAAEAAwEDACBAEAAgBJAoBFACDAIAAJFACCAuBMABBAmGCCABABAApGGABFABAAyCVACGABBABBA6DFADCCACBAFABAAoCBADCBhCAA5IBALBA0BEAFCCXAA1mFQAGOAomLLADCAguCEA7BGAJDA8PCAoBBAiPAA/BQAgCBABBANBA8/PDABGABBA+kDBABDA8yEtBACWAgRCAJPACGAeDA0ECA79B2BAExBAIAAOAAWEABOAwqBGABQACGABBABEAF9BAhBAAgFNAwLAA9BDA7PEA+HBAzHAACAAHBAFAAJAAwOGAtDHAv1CEAhgjYAAe/CAgEvHA", "tree": undefined };
-var packed_table_14 = { "source": "BBAOvyGOACLAlojBAAz2ZAA0BBAkjDEABAAyTAA4wUBAv3dAACAAHBAFAAJAA", "tree": undefined };
-var packed_table_15 = { "source": "CBABCc3gCAA3xEOACLAlojBAA8qZAAaEABAA1KAA0BCA+lBFANEAOBA7ZABhiBEABAAyTAAgMAAjuQLADCAwgDCAoBBAlUBA6vdBAzHAACAAHBAFAAJAA", "tree": undefined };
+var packed_table_0 = { source: "5ECuuBC3IC/BCyHYABCvOSBACmXC3SCmMCBCiGCmKCikzCCkICwDCDC9ECraC+jVC+hVC4hVC8hVCjNC7MC5MCzMC1MC+0yCC20yCC9MCu2yCCwyyCCo0yCChNClNCu/UCi0yCC6/UCpNCrNCu+UCzNCm0yCC0yyCCpECxNCtEC1NCqxyCCkxyCCoFCSCrCCpCCVC9BC/DC9DC7DCxDC9CCrDCPCrFC/ECOCnHC/FCdC/CCjFCg8FC7mMC5mMCnmMCjmMClmMC3lMCpiMCk8kCCoglCCsuHCwjlCC7kPClkPChkPC/jPCxlPC1DCQC16NC56NC96NCh7NC0ECsFCoGCgICgHC8HCvHC/HCvGC/GCvDCjiOC7iOCpiOCriOC1iOC3iOC1jOC9iOC/iOCpjOCxjOCzjOC5jOC7jOClkOChkOCjkOCzkOCpmOC5kOC7kOCllOC3BCfCzBC1iVCviVC/lOCgDC/5BC/8rCCzr9DC1r9DC3r9DC5r9DC7r9DCjr9DClr9DC986DC/86DCh96DCv86DCl96DCvCCtCC1BCjCjI1BAApBABAWCBGCAADBuBEBAFBEECOGAAHBsBECEGAAIAAJCCECAKDAKFAKCALDAKAAMAANCAOCEECAKEAKCAKDCGCAKDAKBAPFAKAAQBAKAAQBAKAAQBOGAARBQEAASBAKAAQBAKDmBEDQEIAKCBTBAKEIEAAUAAVAAWAAXAAYBBZBAaBAbAAcDAZAAdBAeAAfAAgBAAhBBAiBAAjBAAhBAAkBAAlBCAjBBAmBAAnBCAoBHApBCAqBBArBAAqBDAsBAAqBAAtBABuBAAvBFAwBKAxBAAyBmFAzBrBCEDAKDCOSA0BbA1BAC2BAA3BAQCAA4BAICAA5BAB6BBA7BAA8BDA9BAA+BAA/BBWEAAgCAAhCAAiCAAjCBAkCCAKCAK0BfCAPhCBgBEJ0BECMGAAlCB+CExBlBmCAAnCo6CqBoCCCoC4XF/BikCApCAAqCAArCABsCAAtCAAuCAAvCAAwCBAKuHAxCDAyCQAzCyD0EEAA0CAA1CAA2CAA3CAA4CAA5CF+CEAH6CIF6CKH6CIH6CIF6CKA7CAA6CAA8CAA6CAA9CAA6CAA+CAA6CIH6CIB/CADgDABhDABiDABjDABkDCHlDAHmDAHnDAHoDAHpDAH5BAC6CAAqDAArDBAsDAAtDEAuDBAsDDA6CAAvDAAwDBAxDAAyDEAzDDB6CAA0DAA1DCA2DAA3DIB6CAA2DAA3DAA4DAAiCAA5DAA6DKA6CAA7DAA8DBA9DAA+DEA/DxKAgEhBPhEEAKraZiEm6BvBmCBAKDAjEAAkEBEGGAKCAKKiDEICGEAKMlBlEBAlEFAlEzoesBETaEnEMED8BEKCGCIEEAKECEAAmECSELOEECGCOEaAK8aAnEcvCoEg6TApEAAqEAArEAAsEAAtEAAuEAAvEMAwEAAxEAAyEAAzEAA0EphBZCtmBnB1EoEjB1E7EK2EBO2EBG2EBB2Ej4ByB5B9DVC65CfCgsVfC7BY3EuyehB4E", tree: undefined };
+var packed_table_1 = { source: "CCAYAADv6pBAADCBl3xBYA", tree: undefined };
+var packed_table_2 = { source: "CCAYAAI7IAAoGAAlxGAAi6iBCBDCBFAA0sZVA1pYYA", tree: undefined };
+var packed_table_3 = { source: "UBmFB8EB4wBBwwBBk1CBizBB0wBB8rBVmxBABy5BBk0BBmxBBsEByEB4EBoFBs0CBqzCB2zCB6zCmB/CAApDABmFAC/MADfAD2OAEuoGAFAADABGAAH1FGIpBvBJCCJBBKEAJFCJBBKEAJFBDCAKAADKBDAALBAKAADKCJBBKEAJj42BAMAANAAOABMABPMAQAARAASAAQAAT", tree: undefined };
+var packed_table_4 = { source: "GBiwBBgwBBk0BBy5BByEB4EQwYAAfAAh9GABBAABACgDADPADKABAAADACKABAAADACPADr42BAEAAF", tree: undefined };
+var packed_table_5 = { source: "3CCgCSCACtMYACCxHCkNC8MCCC6MC+EC0MC2MC+MCmNCiNCqNCsNC0NCyNC2NCEChGCvDCjIC2iVClKCwiVClMCqECuECoHCsCCqCCgEC+DCQC3DCNCgFCeCgDCgmOCg9rCC/7FC97OCPYAPCzECRCrFCnGC/GC/HC7HC51OC9rQCrkQC4BCgBC0BCt/UCruHCt+UC3hVC5/UC9hVC7hVC9jVCnglCCvyyCCn0yCC90yCC10yCCh0yCCjxyCCzyyCCpxyCCg6BC/CCl0yCCvjlCCt2yCChkzCCwCCuCC2BCkC5FgCWABGAhBuBBBACBEBCODCsBBBAEAEDDAFACBBAGAAHBBIAAHCAJAAKAALAAHBAIAAMBANAAOAAHDANAAPBAQAEBBARAAHBARCAHBARAAHBBSACDBATAAHDAHHAUAAHBAUAAHBAUAQDCQBCAUACBBAVAAWAmBBBAXBQBHAYAAHBAZAAaCAHBAbAAcAAdAIBhJCBDAHIAeGAfBCgBBAhBBBiBBQABIAjBAjBIWBFAkBCAHBAlBAAHCCXAPmBAfAwBgBBJ0BBBAnBAMDC+CBClBoBp6ClBpBBApBFApByWvCqBAFjBzkCAHGqBrBCCrBgK0EBJAsBB+CBJHtBIFtBKHtBIHtBIFtBLGuBIHtBYHtBIHtBIHtBIBtBABvBAAwBLDxBAAwBLBtBAByBMBtBABzBAAlBLB0BAB1BAAwBpJA2BDA3BAA4BGA5BtBP6BTAHyZZ7Bw5BvBoBwBAHBA8BAA9BAA+BCEDBA/BAAgCAAhCAAiCBAHCAHIBjCAiDBICDEAHtqesBBTaBnEMBD8BBKCDBAkCAIBEAHBAlCCCBDSBBAmCAAnCAAoCAApCAAmCBAqCAArCAAsCAAtCAOBBAuCAAvCAAwCACDBAxCAOBBAyCYAHr5VZAlmBnBzCoEjBzC8EK0CBO0CBG0CBB0Cq3ByBhB9EVA65CfAgsVfAgCY1CnyehB2C", tree: undefined };
+var packed_table_6 = { source: "CCASAADu6pBAADCBr2xBYA", tree: undefined };
+var packed_table_7 = { source: "DCASAAaAhkzCIpgHAAh6iBBABAADCBFBBAACzrZVA6pYYA", tree: undefined };
+var packed_table_8 = { source: "BBuwBBwFAA", tree: undefined };
+var packed_table_9 = { source: "AA", tree: undefined };
+var packed_table_10 = { source: "DBCVCAVAC4EqBAAKAAEAAFWABeABiGABDAEvGACiBAHBAeEAgDAAqBDACBACDABAAGCBABABCBASAByCABqEAIlFABlBAJoBA34ClBABAAFAACqBABDAgV1CACFAikCKAFqBACCAgC/FAgC1IACFAClBACFACHABGCAdAC0BABGABAADCABGADDACFAEMAFCABGA0DAANAAQMAlDAAEAACJABAADEAGGBACABFAEAACDAFEAEAARfADBAxZzBA24BkHAGDADBAMlBABAAFAAyoetBASdAkElDADDABsCAUFABCA1ZqBABNAGvCAg6TGAMEApgBZAGZAllBvCAgDjBAEjBA0DKABOABGABBABKABOABGABBAjOAACCABpBABIAlmByBANyBA9CVAKVA64C/BAgrV/BAgBYACYAspZ0CABmCABBACAACBACDABLABCCAFABgCABDACHABGABbABDABEABAADGABzKACYABYABeABYABeABYABeABYABeABYABHA05BJABTAGFAlI9BAykCjCAs/BZAGZAGZA", tree: undefined };
+var packed_table_11 = { source: "DBCBAVACG1QAA4ppBBBCCCcABu1xBYBCYB", tree: undefined };
+var packed_table_12 = { source: "DBCBAVACK1QAAzvGBBg6iBEBCCCFCBUAB+qZVBKVB6oYYBCYB", tree: undefined };
+var packed_table_13 = { source: "DBCVACVCA9NoBAAECBEAACBA3P/FAEBAEAAJBABAA7HGAvGAAFAAxBsBABCBACCACBsBAALFAKKABAAjBAAKUAQAAlDHABJABDAhBCBeaA7CKA6BKAEAACAAYXArBCAsBAAHBAFIApB5BA3BCCEHAEAADGAKBANAAPAA6BAAEDAIAAUBAaAACBA5BAAEBAEBACCADAAeBADAALBA5BAAEEABBAEAAUBAWFABAA6BAACCBACAIAAHBALBAeAA9BAAMAAyBAADAA3BCCABAFCABDAHBALBAdAA6BAACAAGAAFBAUBAcBA5BBAEDAIAAUBAdAAoCAAHCABAA6CAACGALIAiDAACIAJCCAFApCBAbEB3BNABEABBAFKABjBAJAAmDDABFABBACBAZBAECAQDANAACBAGAAPAA+CAAgTCAydCAdBAeBAeBAgCBABGAIAACKADAAFAAtBEAzBAAhCBAiBAA2DCAEBAJAAGCA7GBACAA6BCCAFABCCCHAGJACAAnBAAItBACLAUDAwBCCADABAAFAAoBIAMBAgBDACBABCA4BCCAAADCBABA6BHACBAgCFAyCCABMABGAEAAGAADBAyB+BANAAiBkDA9NCBABALCANCANCANBAMEAIBAKAACAACEAxBEABJABAANAAQMAzBgBAr8CBAxDCA9DAAPAAgDfAvBAA1OAAkBDADEAFAA9CFA9CCA24bAAinBFAuIAAiDDABJABAAcDAwCBAOhBAuCAAXCAmDDADBAIAADAAEAAZBAFAA3EBAaRANAAmBHAZKAuBCAwBAACDACBARAAVBAiCFACBACBAMAAIAAjBAALAAzBCCABACBAFBABAAbAAOBAFBABAAkDEAJCA5DAACAAEAAw5TAAzEQA9RPADAAMPAiBAACAApFAAHAAGAALAAjBCCvBAAtBBAjCAAVCAhQAAiHAA1EEAlgBFABpBABIAmSCABBAFDAoBCAEAAlFBA9RDAmBAAaEABAA7JBAYAA0BFAmCKAxBDA7DAA2BOApBAACBAKCAxBDACBACAAEAAKAAyBCAkBEABHA+BAAMBA0BIAKDACAA/CCACCCAAAGAACAA9EAADHAVBA5BBADAAlBGADEAmCFANECOBA1CHACCABAAXAA0CFABAAEBABBAuHDAGBABBAbBA1CHACCBAAAqDCBCFABAAlDCBCDABEAjIIABBAgIBABAAEAAwEDACBAEAAgBJAoBFACDAIAAJFACCAuBMABBAmGCCABABAApGGABFABAAyCVACGABBABBA6DFADCCACBAFABAAoCBADCBhCAA5IBALBA0BEAFCCXAA1mFQAGOAomLLADCAguCEA7BGAJDA8PCAoBBAiPAA/BQAgCBABBANBA8/PDABGABBA+kDBABDA8yEtBACWAgRCAJPACGAeDA0ECA79B2BAExBAIAAOAAWEABOAwqBGABQACGABBABEAF9BAhBAAgFNAwLAA9BDA7PEA+HBAzHAACAAHBAFAAJAAwOGAtDHAv1CEAhgjYAAe/CAgEvHA", tree: undefined };
+var packed_table_14 = { source: "BBAOvyGOACLAlojBAAz2ZAA0BBAkjDEABAAyTAA4wUBAv3dAACAAHBAFAAJAA", tree: undefined };
+var packed_table_15 = { source: "CBABCc3gCAA3xEOACLAlojBAA8qZAAaEABAA1KAA0BCA+lBFANEAOBA7ZABhiBEABAAyTAAgMAAjuQLADCAwgDCAoBBAlUBA6vdBAzHAACAAHBAFAAJAA", tree: undefined };
 function packed_ascii_0(code) {
   if (numericRelation("<", code, 97)) {
     return code;
@@ -1436,13 +1436,13 @@ function characters(code) {
 }
 function tables(version) {
   if (version === 15.1) {
-    return { "upper": [unicode_case_data_upper_0_151, unicode_case_data_upper_1_151, unicode_case_data_upper_2_151], "lower": [unicode_case_data_lower_0_151, unicode_case_data_lower_1_151, unicode_case_data_lower_2_151], "cased": unicode_case_data_cased_151, "ignorable": unicode_case_data_case_ignorable_151 };
+    return { upper: [unicode_case_data_upper_0_151, unicode_case_data_upper_1_151, unicode_case_data_upper_2_151], lower: [unicode_case_data_lower_0_151, unicode_case_data_lower_1_151, unicode_case_data_lower_2_151], cased: unicode_case_data_cased_151, ignorable: unicode_case_data_case_ignorable_151 };
   } else {
     if (version === 16) {
-      return { "upper": [unicode_case_data_upper_0_160, unicode_case_data_upper_1_160, unicode_case_data_upper_2_160], "lower": [unicode_case_data_lower_0_160, unicode_case_data_lower_1_160, unicode_case_data_lower_2_160], "cased": unicode_case_data_cased_160, "ignorable": unicode_case_data_case_ignorable_160 };
+      return { upper: [unicode_case_data_upper_0_160, unicode_case_data_upper_1_160, unicode_case_data_upper_2_160], lower: [unicode_case_data_lower_0_160, unicode_case_data_lower_1_160, unicode_case_data_lower_2_160], cased: unicode_case_data_cased_160, ignorable: unicode_case_data_case_ignorable_160 };
     } else {
       if (version === 17) {
-        return { "upper": [unicode_case_data_upper_0_17, unicode_case_data_upper_1_17, unicode_case_data_upper_2_17], "lower": [unicode_case_data_lower_0_17, unicode_case_data_lower_1_17, unicode_case_data_lower_2_17], "cased": unicode_case_data_cased_17, "ignorable": unicode_case_data_case_ignorable_17 };
+        return { upper: [unicode_case_data_upper_0_17, unicode_case_data_upper_1_17, unicode_case_data_upper_2_17], lower: [unicode_case_data_lower_0_17, unicode_case_data_lower_1_17, unicode_case_data_lower_2_17], cased: unicode_case_data_cased_17, ignorable: unicode_case_data_case_ignorable_17 };
       } else {
         return ((__eliscript_value_1) => {
           throw __eliscript_value_1;
@@ -1526,9 +1526,9 @@ function profile_method(name, upper, rules, string_constructor, function_prototy
       return;
     };
     Object.setPrototypeOf(target, function_prototype);
-    Object.defineProperty(target, "name", { "value": name, "configurable": true });
-    Object.defineProperty(target, "length", { "value": 0, "configurable": true });
-    return new globalThis.Proxy(target, { "apply": (ignored, receiver, arguments$) => {
+    Object.defineProperty(target, "name", { value: name, configurable: true });
+    Object.defineProperty(target, "length", { value: 0, configurable: true });
+    return new globalThis.Proxy(target, { apply: (ignored, receiver, arguments$) => {
       if (receiver == null) {
         ((__eliscript_value_2) => {
           throw __eliscript_value_2;
@@ -1582,9 +1582,9 @@ function installUnicodeCaseProfile(version, ...arguments$) {
           {
             let upper = profile_method("toUpperCase", true, rules, string_constructor, function_prototype, type_error);
             let lower = profile_method("toLowerCase", false, rules, string_constructor, function_prototype, type_error);
-            let state = Object.freeze({ "version": version, "upper": upper, "lower": lower });
-            Object.defineProperty(prototype, "toUpperCase", { "value": upper, "writable": true, "enumerable": false, "configurable": true });
-            Object.defineProperty(prototype, "toLowerCase", { "value": lower, "writable": true, "enumerable": false, "configurable": true });
+            let state = Object.freeze({ version, upper, lower });
+            Object.defineProperty(prototype, "toUpperCase", { value: upper, writable: true, enumerable: false, configurable: true });
+            Object.defineProperty(prototype, "toLowerCase", { value: lower, writable: true, enumerable: false, configurable: true });
             (__eliscript_tdz_ready_04 === true ? installed : tdz("installed"))["set"](prototype, state);
             return state;
           }
@@ -1904,10 +1904,10 @@ var sumPrecise = (items) => {
     }
   }
 };
-define_native(f16round, "name", { "value": "f16round", "writable": false, "enumerable": false, "configurable": true });
-define_native(f16round, "length", { "value": 1, "writable": false, "enumerable": false, "configurable": true });
-define_native(sumPrecise, "name", { "value": "sumPrecise", "writable": false, "enumerable": false, "configurable": true });
-define_native(sumPrecise, "length", { "value": 1, "writable": false, "enumerable": false, "configurable": true });
+define_native(f16round, "name", { value: "f16round", writable: false, enumerable: false, configurable: true });
+define_native(f16round, "length", { value: 1, writable: false, enumerable: false, configurable: true });
+define_native(sumPrecise, "name", { value: "sumPrecise", writable: false, enumerable: false, configurable: true });
+define_native(sumPrecise, "length", { value: 1, writable: false, enumerable: false, configurable: true });
 var hypot = (...inputs) => {
   {
     let values = new numbers_constructor((inputs ?? []).length);
@@ -2060,7 +2060,7 @@ var pow = (base, exponent) => {
               {
                 let target = exponent + n;
                 if (numericRelation(">=", target, 4095)) {
-                  result = numericMul(pow_and(high, 2147483648) !== 0 ? pow_literal(-1) : pow_literal(1), numericMul(pow_literal(1e300), pow_literal(1e300)));
+                  result = numericMul(pow_and(high, 2147483648) !== 0 ? pow_literal(-1) : pow_literal(1), numericMul(pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000), pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000)));
                 } else {
                   if (numericRelation(">", target, 2048)) {
                     pow_store_f64(scratch + 16, x);
@@ -2068,11 +2068,11 @@ var pow = (base, exponent) => {
                     result = pow_load_f64(scratch + 16);
                   } else {
                     if (numericRelation("<=", target, 1994)) {
-                      result = numericMul(pow_and(high, 2147483648) !== 0 ? pow_literal(-1) : pow_literal(1), numericMul(pow_literal(1e-300), pow_literal(1e-300)));
+                      result = numericMul(pow_and(high, 2147483648) !== 0 ? pow_literal(-1) : pow_literal(1), numericMul(pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001), pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001)));
                     } else {
                       pow_store_f64(scratch + 16, x);
                       pow_store_u32(scratch + 20, pow_or(pow_and(high, 2148532223), pow_shl(numericSub(target, 1994), 20)));
-                      result = numericMul(pow_load_f64(scratch + 16), pow_literal(5.551115123125783e-17));
+                      result = numericMul(pow_load_f64(scratch + 16), pow_literal(0.00000000000000005551115123125783));
                     }
                   }
                 }
@@ -2193,16 +2193,16 @@ var pow = (base, exponent) => {
                 let n = 2048;
                 if (numericRelation(">", iy, 1105199104)) {
                   if (numericRelation(">", iy, 1139802112) && numericRelation("<=", ix, 1072693247)) {
-                    result = ny !== 0 ? numericMul(pow_literal(1e300), pow_literal(1e300)) : numericMul(pow_literal(1e-300), pow_literal(1e-300)), done = 1;
+                    result = ny !== 0 ? numericMul(pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000), pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000)) : numericMul(pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001), pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001)), done = 1;
                   } else {
                     if (numericRelation(">", iy, 1139802112) && numericRelation(">=", ix, 1072693248)) {
-                      result = ny === 0 ? numericMul(pow_literal(1e300), pow_literal(1e300)) : numericMul(pow_literal(1e-300), pow_literal(1e-300)), done = 1;
+                      result = ny === 0 ? numericMul(pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000), pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000)) : numericMul(pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001), pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001)), done = 1;
                     } else {
                       if (numericRelation("<", ix, 1072693247)) {
-                        result = numericMul(sign, ny !== 0 ? numericMul(pow_literal(1e300), pow_literal(1e300)) : numericMul(pow_literal(1e-300), pow_literal(1e-300))), done = 1;
+                        result = numericMul(sign, ny !== 0 ? numericMul(pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000), pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000)) : numericMul(pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001), pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001))), done = 1;
                       } else {
                         if (numericRelation(">", ix, 1072693248)) {
-                          result = numericMul(sign, ny === 0 ? numericMul(pow_literal(1e300), pow_literal(1e300)) : numericMul(pow_literal(1e-300), pow_literal(1e-300))), done = 1;
+                          result = numericMul(sign, ny === 0 ? numericMul(pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000), pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000)) : numericMul(pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001), pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001))), done = 1;
                         }
                       }
                     }
@@ -2211,7 +2211,7 @@ var pow = (base, exponent) => {
                     t0 = numericSub(ax, pow_literal(1));
                     w = numericMul(numericMul(t0, t0), numericSub(pow_literal(0.5), numericMul(t0, numericSub(pow_literal(0.3333333333333333), numericMul(t0, pow_literal(0.25))))));
                     u = numericMul(pow_literal(1.4426950216293335), t0);
-                    v = numericSub(numericMul(t0, pow_literal(1.9259629911266175e-8)), numericMul(w, pow_literal(1.4426950408889634)));
+                    v = numericSub(numericMul(t0, pow_literal(0.000000019259629911266175)), numericMul(w, pow_literal(1.4426950408889634)));
                     t1 = u + v;
                     pow_store_f64(scratch + 16, t1);
                     pow_store_u32(scratch + 16, 0);
@@ -2250,7 +2250,7 @@ var pow = (base, exponent) => {
                       }
                     }
                     if (k === 1) {
-                      bp = pow_literal(1.5), dph = pow_literal(0.5849624872207642), dpl = pow_literal(1.350039202129749e-8);
+                      bp = pow_literal(1.5), dph = pow_literal(0.5849624872207642), dpl = pow_literal(0.00000001350039202129749);
                     }
                     pow_store_f64(scratch + 16, ax);
                     pow_store_u32(scratch + 20, ix);
@@ -2278,7 +2278,7 @@ var pow = (base, exponent) => {
                     pow_store_u32(scratch + 16, 0);
                     ph = pow_load_f64(scratch + 16);
                     pl = numericSub(v, numericSub(ph, u)), zh = numericMul(pow_literal(0.9617967009544373), ph);
-                    zl = numericMul(pow_literal(-7.028461650952758e-9), ph) + numericMul(pl, pow_literal(0.9617966939259756)) + dpl;
+                    zl = numericMul(pow_literal(-0.000000007028461650952758), ph) + numericMul(pl, pow_literal(0.9617966939259756)) + dpl;
                     pow_store_u32(scratch + 24, n);
                     heap_math_exp_unsigned(scratch);
                     dn = numericSub(pow_load_f64(scratch + 16), pow_literal(2048));
@@ -2296,11 +2296,11 @@ var pow = (base, exponent) => {
                     let y1 = pow_load_f64(scratch + 16);
                     pl = numericMul(numericSub(y, y1), t1) + numericMul(y, t2), ph = numericMul(y1, t1), z = pl + ph;
                   }
-                  if (numericRelation(">", z, pow_literal(1024)) || z === pow_literal(1024) && numericRelation(">", pl + pow_literal(8.008566259537294e-17), numericSub(z, ph))) {
-                    result = numericMul(sign, numericMul(pow_literal(1e300), pow_literal(1e300))), done = 1;
+                  if (numericRelation(">", z, pow_literal(1024)) || z === pow_literal(1024) && numericRelation(">", pl + pow_literal(0.00000000000000008008566259537294), numericSub(z, ph))) {
+                    result = numericMul(sign, numericMul(pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000), pow_literal(1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000))), done = 1;
                   } else {
                     if (numericRelation("<", z, pow_literal(-1075)) || z === pow_literal(-1075) && numericRelation("<=", pl, numericSub(z, ph))) {
-                      result = numericMul(sign, numericMul(pow_literal(1e-300), pow_literal(1e-300))), done = 1;
+                      result = numericMul(sign, numericMul(pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001), pow_literal(0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001))), done = 1;
                     }
                   }
                   if (done === 0) {
@@ -2326,9 +2326,9 @@ var pow = (base, exponent) => {
                     pow_store_u32(scratch + 16, 0);
                     t0 = pow_load_f64(scratch + 16);
                     u = numericMul(t0, pow_literal(0.6931471824645996));
-                    v = numericMul(numericSub(pl, numericSub(t0, ph)), pow_literal(0.6931471805599453)) + numericMul(t0, pow_literal(-1.904654299957768e-9));
+                    v = numericMul(numericSub(pl, numericSub(t0, ph)), pow_literal(0.6931471805599453)) + numericMul(t0, pow_literal(-0.000000001904654299957768));
                     z = u + v, w = numericSub(v, numericSub(z, u)), t0 = numericMul(z, z);
-                    r = pow_literal(4.1381367970572385e-8);
+                    r = pow_literal(0.000000041381367970572385);
                     r = pow_literal(-0.0000016533902205465252) + numericMul(t0, r);
                     r = pow_literal(0.00006613756321437934) + numericMul(t0, r);
                     r = pow_literal(-0.0027777777777015593) + numericMul(t0, r);
@@ -2355,14 +2355,14 @@ var pow = (base, exponent) => {
     }
   }
 };
-define_native(pow, "name", { "value": "pow", "writable": false, "enumerable": false, "configurable": true });
-define_native(pow, "length", { "value": 2, "writable": false, "enumerable": false, "configurable": true });
-define_native(namespace, "pow", { "value": pow, "writable": true, "enumerable": false, "configurable": true });
-define_native(hypot, "name", { "value": "hypot", "writable": false, "enumerable": false, "configurable": true });
-define_native(hypot, "length", { "value": 2, "writable": false, "enumerable": false, "configurable": true });
-define_native(namespace, "hypot", { "value": hypot, "writable": true, "enumerable": false, "configurable": true });
-define_native(namespace, "f16round", { "value": f16round, "writable": true, "enumerable": false, "configurable": true });
-define_native(namespace, "sumPrecise", { "value": sumPrecise, "writable": true, "enumerable": false, "configurable": true });
+define_native(pow, "name", { value: "pow", writable: false, enumerable: false, configurable: true });
+define_native(pow, "length", { value: 2, writable: false, enumerable: false, configurable: true });
+define_native(namespace, "pow", { value: pow, writable: true, enumerable: false, configurable: true });
+define_native(hypot, "name", { value: "hypot", writable: false, enumerable: false, configurable: true });
+define_native(hypot, "length", { value: 2, writable: false, enumerable: false, configurable: true });
+define_native(namespace, "hypot", { value: hypot, writable: true, enumerable: false, configurable: true });
+define_native(namespace, "f16round", { value: f16round, writable: true, enumerable: false, configurable: true });
+define_native(namespace, "sumPrecise", { value: sumPrecise, writable: true, enumerable: false, configurable: true });
 
 // assets/raw/mobile.mjs
 var __eliscript_truthy7 = (value) => value !== false && value != null;
@@ -2380,7 +2380,7 @@ function selectTabState(tabs, activeId) {
       {
         let tab = tabs[idx];
         let id = tab["id"];
-        result["push"]({ "id": id, "active": id === activeId });
+        result["push"]({ id, active: id === activeId });
       }
       idx = idx + 1;
     }
@@ -2576,7 +2576,7 @@ function initMobileShell(options) {
                     return null;
                   }
                 };
-                return { "activate": activate, "toggleDrawer": toggleDrawer, "updateInset": updateInset, "destroy": destroy };
+                return { activate, toggleDrawer, updateInset, destroy };
               }
             }
           }
@@ -2600,8 +2600,11 @@ function initDisplayMenu(options) {
               let win = __eliscript_value_14;
               {
                 let root = ((__eliscript_value_16) => __eliscript_truthy7(__eliscript_value_16) ? __eliscript_value_16 : doc["documentElement"])(opts["root"]);
+                let extraRoot = opts["extraRoot"];
                 let menu = ((__eliscript_value_17) => __eliscript_truthy7(__eliscript_value_17) ? __eliscript_value_17 : doc["querySelector"](".webx-display-menu"))(opts["menu"]);
                 let storagePrefix = ((__eliscript_value_18) => __eliscript_truthy7(__eliscript_value_18) ? __eliscript_value_18 : "webx-display")(opts["storageKey"]);
+                let customRestore = opts["restore"];
+                let onChange = opts["onChange"];
                 let themeBtns = doc["querySelectorAll"]("[data-webx-theme-choice]");
                 let fontBtns = doc["querySelectorAll"]("[data-webx-font-choice]");
                 let ctrlBtns = doc["querySelectorAll"]("[data-webx-controls-choice]");
@@ -2621,19 +2624,26 @@ function initDisplayMenu(options) {
                   }
                 };
                 restore = (key) => {
-                  if (__eliscript_truthy7(win) && __eliscript_truthy7(win["localStorage"])) {
-                    try {
-                      return win["localStorage"]["getItem"](String(storagePrefix) + String(":") + String(key));
-                    } catch (_err) {
+                  if (__eliscript_truthy7(customRestore)) {
+                    return customRestore(key);
+                  } else {
+                    if (__eliscript_truthy7(win) && __eliscript_truthy7(win["localStorage"])) {
+                      try {
+                        return win["localStorage"]["getItem"](String(storagePrefix) + String(":") + String(key));
+                      } catch (_err) {
+                        return null;
+                      }
+                    } else {
                       return null;
                     }
-                  } else {
-                    return null;
                   }
                 };
                 applyChoice = (attr, buttons, value, persist) => {
                   if (__eliscript_truthy7(root) && __eliscript_truthy7(value)) {
                     root["setAttribute"](attr, value);
+                  }
+                  if (__eliscript_truthy7(extraRoot) && __eliscript_truthy7(value) && attr === "data-theme") {
+                    extraRoot["setAttribute"](attr, value);
                   }
                   {
                     let i = 0;
@@ -2648,7 +2658,11 @@ function initDisplayMenu(options) {
                     }
                   }
                   if (__eliscript_truthy7(persist)) {
-                    return save(attr, value);
+                    if (__eliscript_truthy7(onChange)) {
+                      return onChange(attr, value);
+                    } else {
+                      return save(attr, value);
+                    }
                   } else {
                     return null;
                   }
@@ -2705,11 +2719,11 @@ function initDisplayMenu(options) {
                     }
                   });
                 }
-                return { "applyTheme": (v) => {
+                return { applyTheme: (v) => {
                   return applyChoice("data-theme", themeBtns, v, true);
-                }, "applyFont": (v) => {
+                }, applyFont: (v) => {
                   return applyChoice("data-font", fontBtns, v, true);
-                }, "applyControls": (v) => {
+                }, applyControls: (v) => {
                   return applyChoice("data-controls-display", ctrlBtns, v, true);
                 } };
               }
@@ -2729,5 +2743,5 @@ export {
   setTheme
 };
 
-//# debugId=267945768FA8E4B664756E2164756E21
+//# debugId=1B47CDC01BBE0EAB64756E2164756E21
 //# sourceMappingURL=mobile.mjs.map
