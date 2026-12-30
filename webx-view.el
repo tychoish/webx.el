@@ -176,11 +176,12 @@ optional dialog."
                 results))))
 
 (cl-defun webx-popup-menu (&key (id "webx-popup-menu") label items
-                                trigger-class menu-label (align 'left))
+                                trigger-class menu-label (align 'left) class)
   "Build a native disclosure popup menu selector identified by ID.
 LABEL names the trigger button.  ITEMS is a list of plists, each with
 :label and optional :value, :href, :current and :description.
 TRIGGER-CLASS appends extra classes to the trigger summary element.
+CLASS appends extra classes to the outer `<details>' element.
 MENU-LABEL sets the menu aria-label, defaulting to LABEL.
 ALIGN is either `left' (default) or `right'.
 Returns nil when ITEMS is empty.  Works without JavaScript or CSS;
@@ -189,9 +190,10 @@ Returns nil when ITEMS is empty.  Works without JavaScript or CSS;
   (unless (memq align '(left right))
     (user-error "Popup menu align must be left or right"))
   (when items
-    (let* ((menu-class (if (eq align 'right)
+    (let* ((base-class (if (eq align 'right)
                            "webx-popup-menu webx-popup-menu--right"
                          "webx-popup-menu"))
+           (menu-class (if class (concat base-class " " class) base-class))
            (summary-class (if trigger-class
                               (concat "webx-popup-menu-trigger " trigger-class)
                             "webx-popup-menu-trigger")))
@@ -230,6 +232,32 @@ Returns nil when ITEMS is empty.  Works without JavaScript or CSS;
                                              ,description)))))))
                        items))))))
 
+(defun webx-view--tab-item (item)
+  "Build one link- or button-backed tab node from ITEM plist."
+  (let* ((item-id (format "%s" (or (plist-get item :id) "")))
+         (href (plist-get item :href))
+         (count (plist-get item :count))
+         (active (or (plist-get item :active) (plist-get item :current)))
+         (aria-label (plist-get item :aria-label))
+         (el-class (if active "webx-tab webx-tab--active" "webx-tab"))
+         (state-attr (if href
+                         (when active '(aria-current . "page"))
+                       (cons 'aria-selected (if active "true" "false"))))
+         (attrs (append
+                 (delq nil
+                       (list (cons 'class el-class)
+                             (unless (string-empty-p item-id)
+                               (cons 'data-webx-tab item-id))
+                             (if href (cons 'href href) '(type . "button"))
+                             (unless href '(role . "tab"))
+                             state-attr
+                             (when aria-label (cons 'aria-label aria-label))))
+                 (plist-get item :attrs))))
+    `(,(if href 'a 'button) ,attrs
+      (span ((class . "webx-tab-label")) ,(plist-get item :label))
+      ,@(when (not (null count))
+          `((span ((class . "webx-tab-count")) ,(format "%s" count)))))))
+
 (cl-defun webx-tab-bar (&key id (label "Views") items (position 'top)
                              (scrollable t) class tabs-root)
   "Render a link- or button-backed tab strip for ITEMS.
@@ -260,43 +288,33 @@ horizontal scroll-snap.  Returns nil when ITEMS is empty."
                         (cons 'class bar-classes)
                         (cons 'aria-label label)
                         (unless has-links '(role . "tablist"))
-                        (when tabs-root '(data-webx-tabs . "true")))))
-           (children
-            (seq-map
-             (lambda (item)
-               (let* ((item-id (format "%s" (or (plist-get item :id) "")))
-                      (item-label (plist-get item :label))
-                      (href (plist-get item :href))
-                      (count (plist-get item :count))
-                      (active (or (plist-get item :active)
-                                  (plist-get item :current)))
-                      (aria-label (plist-get item :aria-label))
-                      (extra (plist-get item :attrs))
-                      (el-class (if active "webx-tab webx-tab--active" "webx-tab"))
-                      (attrs
-                       (append
-                        (delq nil
-                              (list (cons 'class el-class)
-                                    (when (not (string-empty-p item-id))
-                                      (cons 'data-webx-tab item-id))
-                                    (if href
-                                        (cons 'href href)
-                                      '(type . "button"))
-                                    (unless href '(role . "tab"))
-                                    (if href
-                                        (when active '(aria-current . "page"))
-                                      (cons 'aria-selected
-                                            (if active "true" "false")))
-                                    (when aria-label
-                                      (cons 'aria-label aria-label))))
-                        extra)))
-                 `(,(if href 'a 'button) ,attrs
-                   (span ((class . "webx-tab-label")) ,item-label)
-                   ,@(when (not (null count))
-                       `((span ((class . "webx-tab-count"))
-                               ,(format "%s" count)))))))
-             items)))
-      `(,(if has-links 'nav 'div) ,root-attrs ,@children))))
+                        (when tabs-root '(data-webx-tabs . "true"))))))
+      `(,(if has-links 'nav 'div) ,root-attrs
+        ,@(seq-map #'webx-view--tab-item items)))))
+
+(defun webx-view--chip-item (item active)
+  "Build one link- or button-backed filter chip node from ITEM plist."
+  (let* ((val (or (plist-get item :value) (plist-get item :id)))
+         (val-str (unless (null val) (format "%s" val)))
+         (href (plist-get item :href))
+         (count (plist-get item :count))
+         (is-active
+          (cond
+           ((plist-member item :pressed) (plist-get item :pressed))
+           ((plist-member item :active) (plist-get item :active))
+           ((not (null active)) (equal (format "%s" active) val-str))))
+         (state-attr (if href
+                         (when is-active '(aria-current . "true"))
+                       (cons 'aria-pressed (if is-active "true" "false"))))
+         (el-attrs (delq nil
+                         (list '(class . "webx-chip")
+                               (if href (cons 'href href) '(type . "button"))
+                               (when val-str (cons 'data-value val-str))
+                               state-attr))))
+    `(,(if href 'a 'button) ,el-attrs
+      ,(plist-get item :label)
+      ,@(when (not (null count))
+          `((span ((class . "webx-chip-count")) ,(format "%s" count)))))))
 
 (cl-defun webx-chip-group (&key id (label "Filters") items active class)
   "Render a horizontal row of filter chips for ITEMS.
@@ -312,34 +330,8 @@ when :pressed is omitted.  Returns nil when ITEMS is empty."
                               '(role . "group")
                               (cons 'aria-label label)))))
       `(div ,attrs
-            ,@(seq-map
-               (lambda (item)
-                 (let* ((val (or (plist-get item :value) (plist-get item :id)))
-                        (val-str (when (not (null val)) (format "%s" val)))
-                        (href (plist-get item :href))
-                        (count (plist-get item :count))
-                        (is-active
-                         (cond
-                          ((plist-member item :pressed) (plist-get item :pressed))
-                          ((plist-member item :active) (plist-get item :active))
-                          ((not (null active)) (equal (format "%s" active) val-str))))
-                        (el-attrs
-                         (delq nil
-                               (list '(class . "webx-chip")
-                                     (if href
-                                         (cons 'href href)
-                                       '(type . "button"))
-                                     (when val-str (cons 'data-value val-str))
-                                     (if href
-                                         (when is-active '(aria-current . "true"))
-                                       (cons 'aria-pressed
-                                             (if is-active "true" "false")))))))
-                   `(,(if href 'a 'button) ,el-attrs
-                     ,(plist-get item :label)
-                     ,@(when (not (null count))
-                         `((span ((class . "webx-chip-count"))
-                                 ,(format "%s" count)))))))
-               items)))))
+            ,@(seq-map (lambda (item) (webx-view--chip-item item active))
+                       items)))))
 
 (cl-defun webx-empty-state (&key title message action class)
   "Render a quiet status block for empty views or search results.
