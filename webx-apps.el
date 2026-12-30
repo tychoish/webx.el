@@ -243,15 +243,15 @@ Requires an exact prefix match or a `/' segment boundary so
                   (text-decoration . "none"))
                  (".webx-card h2 a:hover,.webx-card h3 a:hover"
                   (text-decoration . "underline"))
-                 (".webx-card p" (margin . "0 0 4px") (color . "var(--fg-muted)")
-                  (line-height . "1.45"))
+                 (".webx-card p" (margin . "0 0 8px") (color . "var(--fg-muted)")
+                  (line-height . "1.45") (text-wrap . "balance"))
                  (".webx-card .webx-btn" (display . "inline-flex") (align-items . "center")
                   (justify-content . "center") (min-height . "var(--tap-min)")
                   (padding . "8px 18px") (border-radius . "var(--radius-control, 6px)")
                   (border . "1px solid var(--accent)")
                   (background . "var(--bg-button)") (color . "var(--fg-button)")
                   (font-size . "14px") (font-weight . "600")
-                  (text-decoration . "none") (margin-top . "4px"))
+                  (text-decoration . "none") (margin-top . "auto"))
                  (".webx-card .webx-btn:hover,.webx-card .webx-btn:focus-visible"
                   (background . "var(--accent-strong)")
                   (border-color . "var(--accent-strong)"))

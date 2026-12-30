@@ -96,6 +96,7 @@
       (should (string-match-p "viewport-fit=cover" html))
       (should (string-match-p "webx-main--full-bleed" html))
       (should (string-match-p "class=\"webx-brand\"" html))
+      (should (string-match-p "margin-top:auto" html))
       (should (string-match-p "Alpha" html))
       (should (string-match-p "href=\"/alpha/\"" html))
       (should (string-match-p "@media (prefers-color-scheme: dark)" html)))
