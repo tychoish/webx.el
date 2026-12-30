@@ -1,0 +1,103 @@
+(module webx.test.ws
+  (import "node:test" describe test)
+  (import "../../assets/dist/ws.mjs"
+          computeBackoff createWSClient isControlMessage parseWSMessage wsUrlForLocation)
+  (import "./test-helper.eli" eq deepEq isNull contains sleep)
+
+  (defun makeFakeSocket ()
+    (let* ((sent (js-array))
+           (sock (js-object
+                  :readyState 0
+                  :sent sent
+                  :onopen nil
+                  :onmessage nil
+                  :onclose nil
+                  :onerror nil
+                  :send (lambda (data) (js-call sent :push data)))))
+      (put sock :close
+           (lambda ()
+             (put sock :readyState 3)
+             (when (get sock :onclose)
+               (js-call sock :onclose))))
+      (put sock :open
+           (lambda ()
+             (put sock :readyState 1)
+             (when (get sock :onopen)
+               (js-call sock :onopen))))
+      sock))
+
+  (describe "webx.ws"
+    (lambda ()
+      (test "computeBackoff grows exponentially and caps"
+        (lambda ()
+          (eq (computeBackoff 0 100 1000) 100)
+          (eq (computeBackoff 2 100 1000) 400)
+          (eq (computeBackoff 10 100 1000) 1000)))
+
+      (test "queues sends before open and replays topic subscriptions"
+        (async ()
+          (let* ((sockets (js-array))
+                 (states (js-array))
+                 (received (js-array))
+                 (client (createWSClient
+                          "ws://example/ws"
+                          (js-object
+                           :baseDelayMs 10
+                           :maxDelayMs 20
+                           :maxAttempts 2
+                           :createSocket (lambda ()
+                                           (let ((s (makeFakeSocket)))
+                                             (js-call sockets :push s)
+                                             s))
+                           :onState (lambda (s) (js-call states :push s))
+                           :onMessage (lambda (data) (js-call received :push data))))))
+            (js-call client :connect)
+            (js-call client :subscribe "news")
+            (js-call client :send (js-object :type "hello"))
+            (eq (js-call client :getQueueSize) 2)
+
+            (js-call (aref sockets 0) :open)
+            (eq (js-call client :getState) "open")
+            (eq (js-call client :getQueueSize) 0)
+            (eq (js-call (get (aref sockets 0) :sent) :some
+                         (lambda (m) (js-call m :includes "subscribe")))
+                t)
+            (eq (js-call (get (aref sockets 0) :sent) :some
+                         (lambda (m) (js-call m :includes "hello")))
+                t)
+
+            (js-call (aref sockets 0) :onmessage (js-object :data "ping"))
+            (deepEq received (js-array "ping"))
+
+            (js-call (aref sockets 0) :onclose)
+            (eq (js-call client :getState) "reconnecting")
+            (await (sleep 30))
+            (eq (js-length sockets) 2)
+            (js-call (aref sockets 1) :open)
+            (deepEq (get (aref sockets 1) :sent)
+                    (js-array (js-call globalThis.JSON :stringify
+                                       (js-object :type "subscribe" :topic "news"))))
+
+            (js-call client :close)
+            (await (sleep 30))
+            (eq (js-length sockets) 2)
+            (contains states "open"))))
+
+      (test "wsUrlForLocation, parseWSMessage, and isControlMessage helpers"
+        (lambda ()
+          (eq (wsUrlForLocation (js-object :protocol "http:" :host "127.0.0.1:8080"))
+              "ws://127.0.0.1:8080/ws")
+          (eq (wsUrlForLocation (js-object :protocol "https:" :host "box.ts.net") "/custom/ws")
+              "wss://box.ts.net/custom/ws")
+
+          (deepEq (parseWSMessage "{\"type\":\"pong\"}") (js-object :type "pong"))
+          (deepEq (parseWSMessage (js-object :type "ok")) (js-object :type "ok"))
+          (isNull (parseWSMessage "{bad json"))
+          (isNull (parseWSMessage "42"))
+          (isNull (parseWSMessage nil))
+
+          (eq (isControlMessage (js-object :type "subscribed")) t)
+          (eq (isControlMessage (js-object :type "unsubscribed")) t)
+          (eq (isControlMessage (js-object :type "pong")) t)
+          (eq (isControlMessage (js-object :type "shell:output")) false)
+          (eq (isControlMessage nil) false))))))

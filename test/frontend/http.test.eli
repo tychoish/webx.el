@@ -1,0 +1,92 @@
+(module webx.test.http
+  (import "node:test" afterEach describe test)
+  (import "../../assets/dist/http.mjs"
+          fetchJson postJson readQueryParam updateQueryParams)
+  (import "./test-helper.eli" eq deepEq isNull rejects)
+
+  (defconst origFetch (get (js* "globalThis") :fetch))
+
+  (afterEach
+    (lambda ()
+      (put (js* "globalThis") :fetch origFetch)))
+
+  (defun makeResponse (ok status bodyText)
+    (js-object
+     :ok ok
+     :status status
+     :text (async () bodyText)))
+
+  (describe "webx.http"
+    (lambda ()
+      (test "fetchJson parses ok JSON and returns null on empty body"
+        (async ()
+          (put (js* "globalThis") :fetch
+               (async () (makeResponse t 200 (js-call globalThis.JSON :stringify (js-object :hello "world")))))
+          (deepEq (await (fetchJson "/api/ok")) (js-object :hello "world"))
+
+          (put (js* "globalThis") :fetch
+               (async () (makeResponse t 204 "")))
+          (isNull (await (fetchJson "/api/empty")))))
+
+      (test "fetchJson throws JSON error/message or HTTP status fallback"
+        (async ()
+          (put (js* "globalThis") :fetch
+               (async () (makeResponse false 400 (js-call globalThis.JSON :stringify (js-object :error "bad input")))))
+          (await (rejects (lambda () (fetchJson "/api/err")) (js* "/bad input/")))
+
+          (put (js* "globalThis") :fetch
+               (async () (makeResponse false 422 (js-call globalThis.JSON :stringify (js-object :message "invalid")))))
+          (await (rejects (lambda () (fetchJson "/api/msg")) (js* "/invalid/")))
+
+          (put (js* "globalThis") :fetch
+               (async () (makeResponse false 502 "<html>Bad Gateway</html>")))
+          (await (rejects (lambda () (fetchJson "/api/raw")) (js* "/HTTP 502/")))))
+
+      (test "postJson sends POST with JSON content-type and body"
+        (async ()
+          (let ((captured nil))
+            (put (js* "globalThis") :fetch
+                 (async (url options)
+                   (setq captured (js-object :url url :options options))
+                   (makeResponse t 200 (js-call globalThis.JSON :stringify (js-object :saved t)))))
+            (let ((res (await (postJson "/api/save"
+                                        (js-object :title "Note")
+                                        (js-object :headers (js-object "X-Custom" "1"))))))
+              (deepEq res (js-object :saved t))
+              (eq (get captured :url) "/api/save")
+              (eq (get (get captured :options) :method) "POST")
+              (eq (get (get (get captured :options) :headers) "Content-Type") "application/json")
+              (eq (get (get (get captured :options) :headers) "X-Custom") "1")
+              (eq (get (get captured :options) :body)
+                  (js-call globalThis.JSON :stringify (js-object :title "Note")))))))
+
+      (test "readQueryParam reads params and tolerates missing search"
+        (lambda ()
+          (eq (readQueryParam "view" "?view=dc&span=week") "dc")
+          (isNull (readQueryParam "missing" "?view=dc"))
+          (isNull (readQueryParam "view" ""))
+          (isNull (readQueryParam "view" nil))))
+
+      (test "updateQueryParams sets/deletes params and calls replaceState or pushState"
+        (lambda ()
+          (let* ((calls (js-array))
+                 (history (js-object
+                           :replaceState (lambda (_s _t url) (js-call calls :push (js-object :kind "replace" :url url)))
+                           :pushState (lambda (_s _t url) (js-call calls :push (js-object :kind "push" :url url)))))
+                 (location (js-object :pathname "/agenda/" :search "?view=a&q=old" :hash "#top"))
+                 (next (updateQueryParams
+                        (js-object :view "dc" :q "" :span "week")
+                        (js-object :history history :location location))))
+            (eq next "/agenda/?view=dc&span=week#top")
+            (deepEq calls (js-array (js-object :kind "replace" :url "/agenda/?view=dc&span=week#top")))
+            (let ((pushed (updateQueryParams
+                           (js-object :view "t" :span nil)
+                           (js-object :history history
+                                      :location (js-object :pathname "/agenda/" :search "?view=dc&span=week" :hash "")
+                                      :replace false))))
+              (eq pushed "/agenda/?view=t")
+              (deepEq (aref calls 1) (js-object :kind "push" :url "/agenda/?view=t"))
+              (eq (updateQueryParams
+                   (js-object :view "m")
+                   (js-object :location (js-object :pathname "/agenda/" :search "" :hash "")))
+                  "/agenda/?view=m"))))))))

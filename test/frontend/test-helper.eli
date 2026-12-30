@@ -1,0 +1,220 @@
+(module webx.test.helper
+  (import "node:assert/strict" :default assert)
+
+  (defconst jsUndefined (js* "undefined"))
+
+  (defun eq (actual expected)
+    (js-call assert :strictEqual actual expected))
+
+  (defun deepEq (actual expected)
+    (js-call assert :deepStrictEqual actual expected))
+
+  (defun ok (value)
+    (js-call assert :ok value))
+
+  (defun isNull (value)
+    (js-call assert :strictEqual value nil))
+
+  (defun isFalsy (value)
+    (js-call assert :ok (not value)))
+
+  (defun gt (a b)
+    (js-call assert :ok (> a b)))
+
+  (defun contains (arr value)
+    (js-call assert :ok (js-call arr :includes value)))
+
+  (defun throws (fn matcher)
+    (if (js* "matcher !== undefined")
+        (js-call assert :throws fn matcher)
+      (js-call assert :throws fn)))
+
+  (defun rejects (fn matcher)
+    (if (js* "matcher !== undefined")
+        (js-call assert :rejects fn matcher)
+      (js-call assert :rejects fn)))
+
+  (defun sleep (ms)
+    (new globalThis.Promise (lambda (resolve) (globalThis.setTimeout resolve ms))))
+
+  (defun makeStorage ()
+    (let ((map (new globalThis.Map)))
+      (js-object
+       :map map
+       :getItem (lambda (k) (if (js-call map :has k) (js-call map :get k) nil))
+       :setItem (lambda (k v) (js-call map :set k v))
+       :removeItem (lambda (k) (js-call map :delete k)))))
+
+  (defun makeThrowingStorageWindow ()
+    (let ((win (js-object)))
+      (js-call globalThis.Object :defineProperty win "localStorage"
+               (js-object
+                :configurable t
+                :get (lambda () (throw (new globalThis.Error "blocked")))))
+      win))
+
+  (defun matchesSelector (node selector)
+    (let ((s (or selector "")))
+      (cond
+        ((= s "*") t)
+        ((= s "summary") (= (get node :tagName) "summary"))
+        ((js-call s :startsWith "#")
+         (= (get node :id) (js-call s :slice 1)))
+        (t
+         (let ((match (js-call s :match (js* "/^\\[([^=\\]]+)(?:=([^\\]]+))?\\]$/"))))
+           (if match
+               (let ((attrName (aref match 1))
+                     (attrVal (aref match 2)))
+                 (if attrVal
+                     (= (js-call node :getAttribute attrName) attrVal)
+                   (js* "node.getAttribute(attrName) !== null")))
+             false))))))
+
+  (defun makeNode (doc tag attrs)
+    (let* ((attrMap (js-call globalThis.Object :assign (js-object) (or attrs (js-object))))
+           (listeners (new globalThis.Map))
+           (styleProps (js-object))
+           (children (js-array))
+           (node (js-object
+                  :ownerDocument doc
+                  :tagName (or tag "div")
+                  :className ""
+                  :textContent "__unset__"
+                  :value ""
+                  :id ""
+                  :open false
+                  :hidden false
+                  :removed false
+                  :parentNode nil
+                  :children children
+                  :style (js-object
+                          :_props styleProps
+                          :setProperty (lambda (k v) (put styleProps k v))))))
+      (when (js* "attrMap.id !== undefined")
+        (put node :id (globalThis.String (get attrMap :id))))
+      (put node :getAttribute
+           (lambda (k)
+             (let ((v (get attrMap k)))
+               (if (js* "v !== undefined") v nil))))
+      (put node :setAttribute
+           (lambda (k v)
+             (let ((sv (globalThis.String v)))
+               (put attrMap k sv)
+               (when (= k "id")
+                 (put node :id sv)))))
+      (put node :removeAttribute
+           (lambda (k)
+             (js* "delete attrMap[k]")))
+      (put node :addEventListener
+           (lambda (ev fn)
+             (unless (js-call listeners :has ev)
+               (js-call listeners :set ev (new globalThis.Set)))
+             (js-call (js-call listeners :get ev) :add fn)))
+      (put node :removeEventListener
+           (lambda (ev fn)
+             (when (js-call listeners :has ev)
+               (js-call (js-call listeners :get ev) :delete fn))))
+      (put node :emit
+           (lambda (ev eventObj)
+             (let* ((base (js-object
+                           :key ""
+                           :target node
+                           :defaultPrevented false
+                           :preventDefault (lambda () (js* "e.defaultPrevented = true"))))
+                    (e (js-call globalThis.Object :assign base (or eventObj (js-object))))
+                    (set (js-call listeners :get ev)))
+               (put base :preventDefault (lambda () (put e :defaultPrevented t)))
+               (put e :preventDefault (lambda () (put e :defaultPrevented t)))
+               (when set
+                 (let ((copy (js-call globalThis.Array :from set))
+                       (i 0))
+                   (while (< i (js-length copy))
+                     (funcall (aref copy i) e)
+                     (setq i (1+ i)))))
+               e)))
+      (put node :click
+           (lambda ()
+             (js-call node :emit "click" (js-object))))
+      (put node :append
+           (lambda (&rest nodes)
+             (let ((i 0))
+               (while (< i (js-length nodes))
+                 (let ((child (aref nodes i)))
+                   (put child :parentNode node)
+                   (js-call children :push child))
+                 (setq i (1+ i))))))
+      (put node :appendChild
+           (lambda (child)
+             (put child :parentNode node)
+             (js-call children :push child)
+             child))
+      (put node :replaceChildren
+           (lambda (&rest nodes)
+             (put children :length 0)
+             (let ((i 0))
+               (while (< i (js-length nodes))
+                 (let ((child (aref nodes i)))
+                   (put child :parentNode node)
+                   (js-call children :push child))
+                 (setq i (1+ i))))))
+      (put node :contains
+           (lambda (other)
+             (cond
+               ((not other) false)
+               ((= other node) t)
+               (t (js-call children :some (lambda (c) (js-call c :contains other)))))))
+      (put node :matches
+           (lambda (selector)
+             (matchesSelector node selector)))
+      (put node :closest
+           (lambda (selector)
+             (cond
+               ((matchesSelector node selector) node)
+               ((get node :parentNode) (js-call (get node :parentNode) :closest selector))
+               (t nil))))
+      (put node :focus
+           (lambda ()
+             (when (get node :ownerDocument)
+               (put (get node :ownerDocument) :activeElement node))))
+      (put node :showModal (lambda () (put node :open t)))
+      (put node :close (lambda () (put node :open false)))
+      (put node :scrollIntoView (lambda () nil))
+      (put node :remove (lambda () (put node :removed t)))
+      (put node :select (lambda () nil))
+      (put node :querySelectorAll
+           (lambda (selector)
+             (let ((all (js-array))
+                   (i 0))
+               (while (< i (js-length children))
+                 (let ((child (aref children i)))
+                   (js-call all :push child)
+                   (let ((desc (js-call child :querySelectorAll "*"))
+                         (j 0))
+                     (while (< j (js-length desc))
+                       (js-call all :push (aref desc j))
+                       (setq j (1+ j)))))
+                 (setq i (1+ i)))
+               (if (= selector "*")
+                   all
+                 (js-call all :filter (lambda (n) (matchesSelector n selector)))))))
+      (put node :querySelector
+           (lambda (selector)
+             (let ((found (js-call node :querySelectorAll selector)))
+               (if (> (js-length found) 0) (aref found 0) nil))))
+      node))
+
+  (defun makeDoc ()
+    (let ((doc (makeNode nil "document" nil)))
+      (put doc :ownerDocument doc)
+      (put doc :activeElement nil)
+      (put doc :documentElement (makeNode doc "html" nil))
+      (put doc :body (makeNode doc "body" nil))
+      (put doc :createElement (lambda (tag) (makeNode doc tag nil)))
+      (put doc :getElementById
+           (lambda (id)
+             (let ((found (js-call doc :querySelectorAll (str "#" id))))
+               (if (> (js-length found) 0) (aref found 0) nil))))
+      doc))
+
+  (export jsUndefined eq deepEq ok isNull isFalsy gt contains throws rejects
+          sleep makeStorage makeThrowingStorageWindow matchesSelector makeNode makeDoc))

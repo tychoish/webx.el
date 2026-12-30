@@ -1,0 +1,58 @@
+(module webx.test.collapse
+  (import "node:test" describe test)
+  (import "../../assets/dist/collapse.mjs"
+          createCollapseStore cycleNextState cycleStateMeta effectiveCycleState)
+  (import "./test-helper.eli" eq makeStorage)
+
+  (describe "webx.collapse"
+    (lambda ()
+      (test "persists toggles, bulk operations, and depth collapse"
+        (lambda ()
+          (let* ((storage (makeStorage))
+                 (store (createCollapseStore (js-object :key "k1" :storage storage))))
+            (eq (js-call store :isOpen "a" t) t)
+            (eq (js-call store :toggle "a" t) false)
+            (eq (js-call store :isOpen "a" t) false)
+
+            (js-call store :expandAll (js-array "a" "b"))
+            (eq (js-call store :isOpen "b" false) t)
+
+            (js-call store :collapseAll (js-array "a" "b"))
+            (eq (js-call store :isOpen "a" t) false)
+
+            (js-call store :collapseToDepth
+                     (js-array
+                      (js-object :id "root" :depth 0)
+                      (js-object :id "child" :depth 1)
+                      (js-object :id "deep" :depth 2))
+                     2)
+            (eq (js-call store :isOpen "root" false) t)
+            (eq (js-call store :isOpen "child" false) t)
+            (eq (js-call store :isOpen "deep" t) false)
+
+            (let ((reloaded (createCollapseStore (js-object :key "k1" :storage storage))))
+              (eq (js-call reloaded :isOpen "root" false) t)
+              (eq (js-call reloaded :isOpen "deep" t) false)
+              (eq (get (js-call reloaded :snapshot) :child) t)))))
+
+      (test "computes cycle transitions, effective state, and metadata"
+        (lambda ()
+          (eq (cycleNextState "collapsed" 0) "expanded")
+          (eq (cycleNextState "expanded" 0) "collapsed")
+          (eq (cycleNextState "collapsed" 2) "children")
+          (eq (cycleNextState "children" 2) "expanded")
+          (eq (cycleNextState "expanded" 2) "collapsed")
+          (let ((entries (js-array
+                          (js-object :id "r1" :depth 0)
+                          (js-object :id "c1" :depth 1))))
+            (eq (effectiveCycleState (js-array) (lambda () t)) "collapsed")
+            (eq (effectiveCycleState entries (lambda () false)) "collapsed")
+            (eq (effectiveCycleState entries (lambda () t)) "expanded")
+            (eq (effectiveCycleState entries (lambda (_id depth) (= depth 0))) "children")
+            (eq (effectiveCycleState entries (lambda (_id depth) (= depth 1))) "mixed")
+
+            (eq (get (cycleStateMeta "collapsed" 2) :next) "children")
+            (eq (get (cycleStateMeta "collapsed" 0) :next) "expanded")
+            (eq (get (cycleStateMeta "children" 2) :label) "Level 1")
+            (eq (get (cycleStateMeta "expanded" 2) :icon) "−")
+            (eq (get (cycleStateMeta "mixed" 2) :label) "Mixed")))))))

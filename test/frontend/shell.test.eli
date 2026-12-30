@@ -1,0 +1,75 @@
+(module webx.test.shell
+  (import "node:test" describe test)
+  (import "../../assets/dist/shell.mjs" createShellState detectSlashPrefix mountShell)
+  (import "./test-helper.eli" eq deepEq isNull)
+
+  (describe "webx.shell"
+    (lambda ()
+      (test "detectSlashPrefix matches active command tokens only"
+        (lambda ()
+          (eq (detectSlashPrefix "/tar") "/tar")
+          (eq (detectSlashPrefix "/") "/")
+          (isNull (detectSlashPrefix "/target foo"))
+          (isNull (detectSlashPrefix "plain text"))))
+
+      (test "tracks transcript, prompt/status, history, and frames"
+        (lambda ()
+          (let ((state (createShellState "s1")))
+            (eq (js-call state :getSession) "s1")
+            (js-call state :appendEntry
+                     (js-object :kind "output" :text "hi" :prompt "cap> " :status "busy"))
+            (eq (js-call state :getPrompt) "cap> ")
+            (eq (js-call state :getStatus) "busy")
+            (eq (js-length (js-call state :getTranscript)) 1)
+
+            (js-call state :recordHistory "first")
+            (js-call state :recordHistory "second")
+            (eq (js-call state :prevHistory) "second")
+            (eq (js-call state :prevHistory) "first")
+            (eq (js-call state :nextHistory) "second")
+            (eq (js-call state :nextHistory) "")
+
+            (deepEq (js-call state :buildSubmitFrame "ping")
+                    (js-object :type "shell:submit" :session "s1" :input "ping"))
+            (deepEq (js-call state :buildCompleteFrame "/t")
+                    (js-object :type "shell:complete" :id 1 :session "s1" :prefix "/t"))
+            (deepEq (js-call state :buildSwitchFrame "s2")
+                    (js-object :type "shell:switch" :session "s2"))
+            (deepEq (js-call state :buildCreateFrame "Inbox")
+                    (js-object :type "shell:create" :title "Inbox"))
+            (deepEq (js-call state :buildSessionsFrame)
+                    (js-object :type "shell:sessions"))
+
+            (js-call state :replaceTranscript (js-array))
+            (deepEq (js-call state :getTranscript) (js-array)))))
+
+      (test "mountShell auto-scrolls renderEntry and clears transcript"
+        (lambda ()
+          (let* ((origDoc (get (js* "globalThis") :document))
+                 (rows (js-array))
+                 (transcriptEl (js-object :textContent "old" :scrollTop 0 :scrollHeight 0))
+                 (formEl (js-object
+                          :querySelector (lambda () nil)
+                          :addEventListener (lambda () nil)))
+                 (wsClient (js-object :send (lambda () nil)))
+                 (state (createShellState "s1")))
+            (put transcriptEl :appendChild
+                 (lambda (node)
+                   (js-call rows :push node)
+                   (put transcriptEl :scrollHeight (* (js-length rows) 24))))
+            (put (js* "globalThis") :document
+                 (js-object :createElement
+                            (lambda (tag)
+                              (js-object :tagName tag :className "" :textContent ""))))
+            (try
+              (let ((api (mountShell formEl transcriptEl wsClient state)))
+                (js-call api :renderEntry (js-object :kind "output" :text "first"))
+                (js-call api :renderEntry (js-object :kind "error" :text "oops"))
+                (eq (js-length rows) 2)
+                (eq (get (aref rows 0) :className) "webx-shell-line webx-shell-output")
+                (eq (get (aref rows 1) :className) "webx-shell-line webx-shell-error")
+                (eq (get transcriptEl :scrollTop) 48)
+                (js-call api :clearTranscript)
+                (eq (get transcriptEl :textContent) ""))
+              (finally
+                (put (js* "globalThis") :document origDoc)))))))))

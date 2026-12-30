@@ -1,0 +1,164 @@
+(module webx.test.mobile
+  (import "node:test" describe test)
+  (import "../../assets/dist/mobile.mjs"
+          initDisplayMenu initMobileShell installKeyboardInset
+          isMobileViewport selectTabState setTheme)
+  (import "./test-helper.eli" eq deepEq isNull makeNode)
+
+  (defun makeViewport (height offsetTop)
+    (let ((listeners (js-object))
+          (vv (js-object :height height :offsetTop offsetTop)))
+      (put vv :addEventListener
+           (lambda (ev fn)
+             (let ((arr (or (get listeners ev) (js-array))))
+               (js-call arr :push fn)
+               (put listeners ev arr))))
+      (put vv :removeEventListener
+           (lambda (ev fn)
+             (let ((arr (or (get listeners ev) (js-array))))
+               (put listeners ev (js-call arr :filter (lambda (h) (not (= h fn))))))))
+      (put vv :_listeners listeners)
+      vv))
+
+  (describe "webx.mobile"
+    (lambda ()
+      (test "viewport, tab state, and theme attribute helpers"
+        (lambda ()
+          (eq (isMobileViewport 390 768) t)
+          (eq (isMobileViewport 1024 768) false)
+          (deepEq (selectTabState
+                   (js-array (js-object :id "a") (js-object :id "b"))
+                   "b")
+                  (js-array
+                   (js-object :id "a" :active false)
+                   (js-object :id "b" :active t)))
+          (let ((root (makeNode nil "div" nil)))
+            (setTheme "dark" root)
+            (eq (js-call root :getAttribute "data-theme") "dark")
+            (setTheme "auto" root)
+            (isNull (js-call root :getAttribute "data-theme")))))
+
+      (test "initMobileShell switches tabs, toggles drawer, and updates kb inset"
+        (lambda ()
+          (let* ((tabA (makeNode nil "button" (js-object :data-webx-tab "a")))
+                 (tabB (makeNode nil "button" (js-object :data-webx-tab "b")))
+                 (panelA (makeNode nil "section" (js-object :data-webx-panel "a")))
+                 (panelB (makeNode nil "section" (js-object :data-webx-panel "b")))
+                 (drawer (makeNode nil "aside" (js-object :data-webx-drawer "nav" :data-open "false")))
+                 (docEl (makeNode nil "html" nil))
+                 (doc (js-object
+                       :documentElement docEl
+                       :querySelectorAll (lambda (sel)
+                                           (cond
+                                             ((= sel "[data-webx-tab]") (js-array tabA tabB))
+                                             ((= sel "[data-webx-panel]") (js-array panelA panelB))
+                                             (t (js-array))))
+                       :querySelector (lambda (sel)
+                                        (if (js-call sel :includes "nav") drawer nil))))
+                 (win (js-object
+                       :innerHeight 800
+                       :visualViewport (makeViewport 500 0)))
+                 (api (initMobileShell (js-object :document doc :window win))))
+            (eq (get (get (get docEl :style) :_props) "--webx-kb-inset") "300px")
+            (js-call tabB :click)
+            (eq (js-call tabB :getAttribute "aria-current") "page")
+            (isNull (js-call tabA :getAttribute "aria-current"))
+            (eq (get panelA :hidden) t)
+            (eq (get panelB :hidden) false)
+            (eq (js-call api :toggleDrawer "nav") t)
+            (eq (js-call drawer :getAttribute "data-open") "true")
+            (eq (js-call api :toggleDrawer "nav" false) false)
+            (eq (js-call drawer :getAttribute "data-open") "false"))))
+
+      (test "installKeyboardInset updates CSS var and removes listeners on destroy"
+        (lambda ()
+          (let* ((docEl (makeNode nil "html" nil))
+                 (doc (js-object :documentElement docEl))
+                 (vv (makeViewport 600 0))
+                 (win (js-object :innerHeight 800 :visualViewport vv))
+                 (destroy (installKeyboardInset win doc))
+                 (vvListeners (get vv :_listeners)))
+            (eq (get (get (get docEl :style) :_props) "--webx-kb-inset") "200px")
+            (eq (js-length (get vvListeners :resize)) 1)
+            (eq (js-length (get vvListeners :scroll)) 1)
+            (put vv :height 500)
+            (put vv :offsetTop 50)
+            (funcall (aref (get vvListeners :resize) 0))
+            (eq (get (get (get docEl :style) :_props) "--webx-kb-inset") "250px")
+            (funcall destroy)
+            (eq (js-length (get vvListeners :resize)) 0)
+            (eq (js-length (get vvListeners :scroll)) 0))))
+
+      (test "initMobileShell supports keepPanelsVisible, onActivate, and destroy"
+        (lambda ()
+          (let* ((tabA (makeNode nil "button" (js-object :data-webx-tab "a")))
+                 (tabB (makeNode nil "button" (js-object :data-webx-tab "b")))
+                 (panelA (makeNode nil "section" (js-object :data-webx-panel "a")))
+                 (panelB (makeNode nil "section" (js-object :data-webx-panel "b")))
+                 (docEl (makeNode nil "html" nil))
+                 (vv (makeViewport 800 0))
+                 (vvListeners (get vv :_listeners))
+                 (doc (js-object
+                       :documentElement docEl
+                       :querySelectorAll (lambda (sel)
+                                           (cond
+                                             ((= sel "[data-webx-tab]") (js-array tabA tabB))
+                                             ((= sel "[data-webx-panel]") (js-array panelA panelB))
+                                             (t (js-array))))
+                       :querySelector (lambda () nil)))
+                 (win (js-object :innerHeight 800 :visualViewport vv))
+                 (activated (js-array))
+                 (api (initMobileShell
+                       (js-object
+                        :document doc
+                        :window win
+                        :keepPanelsVisible t
+                        :onActivate (lambda (id) (js-call activated :push id))))))
+            (js-call tabB :click)
+            (eq (get panelA :hidden) false)
+            (eq (get panelB :hidden) false)
+            (deepEq activated (js-array "b"))
+            (js-call api :destroy)
+            (js-call tabA :click)
+            (deepEq activated (js-array "b"))
+            (eq (js-length (get vvListeners :resize)) 0)
+            (eq (js-length (get vvListeners :scroll)) 0))))
+
+      (test "initDisplayMenu supports extraRoot, custom restore, and onChange"
+        (lambda ()
+          (let* ((root (makeNode nil "div" (js-object :data-controls-display "icons")))
+                 (docEl (makeNode nil "html" nil))
+                 (menu (makeNode nil "details" nil))
+                 (darkBtn (makeNode nil "button" (js-object :data-webx-theme-choice "dark")))
+                 (lightBtn (makeNode nil "button" (js-object :data-webx-theme-choice "light")))
+                 (iconsBtn (makeNode nil "button" (js-object :data-webx-controls-choice "icons")))
+                 (bothBtn (makeNode nil "button" (js-object :data-webx-controls-choice "both")))
+                 (changes (js-array))
+                 (doc (js-object
+                       :documentElement docEl
+                       :querySelector (lambda (sel) (if (= sel ".webx-display-menu") menu nil))
+                       :querySelectorAll (lambda (sel)
+                                           (cond
+                                             ((= sel "[data-webx-theme-choice]") (js-array lightBtn darkBtn))
+                                             ((= sel "[data-webx-controls-choice]") (js-array iconsBtn bothBtn))
+                                             (t (js-array))))
+                       :addEventListener (lambda () nil))))
+            (put menu :open false)
+            (put menu :contains (lambda () t))
+            (initDisplayMenu
+             (js-object
+              :document doc
+              :window (js-object)
+              :root root
+              :extraRoot docEl
+              :menu menu
+              :restore (lambda (attr) (if (= attr "data-theme") "dark" nil))
+              :onChange (lambda (attr val) (js-call changes :push (js-array attr val)))))
+            (eq (js-call root :getAttribute "data-theme") "dark")
+            (eq (js-call docEl :getAttribute "data-theme") "dark")
+            (eq (js-call darkBtn :getAttribute "aria-checked") "true")
+            (eq (js-call root :getAttribute "data-controls-display") "icons")
+            (eq (js-call iconsBtn :getAttribute "aria-checked") "true")
+            (js-call bothBtn :click)
+            (deepEq changes (js-array (js-array "data-controls-display" "both")))
+            (eq (js-call bothBtn :getAttribute "aria-checked") "true")))))))

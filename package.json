@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Eliscript client runtime for webx.el",
   "scripts": {
-    "test": "node --test test/frontend/*.test.mjs",
+    "test": "node --test assets/test-dist/*.test.mjs",
     "lint:eli": "node node_modules/eliscript/bootstrap/host/check-cli.mjs --config eliscript.json --lint"
   },
   "devDependencies": {

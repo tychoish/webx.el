@@ -1,0 +1,138 @@
+(module webx.test.dom
+  (import "node:test" describe test)
+  (import "../../assets/dist/dom.mjs" bindToggleGroup copyText el element showToast)
+  (import "./test-helper.eli" eq deepEq jsUndefined makeDoc makeNode rejects)
+
+  (describe "webx.dom"
+    (lambda ()
+      (test "el and element avoid rendering null/undefined as text"
+        (lambda ()
+          (let* ((doc (makeDoc))
+                 (undefNode (el doc "span" "cls" jsUndefined))
+                 (nullNode (el doc "span" nil nil))
+                 (emptyNode (el doc "span" "cls" ""))
+                 (zeroNode (element doc "span" 0))
+                 (textNode (element doc "p" "hello"))
+                 (plain (element doc "div" jsUndefined)))
+            (eq (get undefNode :className) "cls")
+            (eq (get undefNode :textContent) "__unset__")
+            (eq (get nullNode :className) "")
+            (eq (get nullNode :textContent) "__unset__")
+            (eq (get emptyNode :textContent) "")
+            (eq (get zeroNode :textContent) 0)
+            (eq (get textNode :textContent) "hello")
+            (eq (get plain :textContent) "__unset__"))))
+
+      (test "bindToggleGroup updates aria-pressed, aria-checked, and cleans up"
+        (lambda ()
+          (let* ((doc (makeDoc))
+                 (btnA (makeNode doc "button" (js-object :data-filter "open")))
+                 (btnB (makeNode doc "button" (js-object :data-filter "all")))
+                 (changes (js-array))
+                 (destroy (bindToggleGroup
+                           (js-array btnA btnB)
+                           "data-filter"
+                           (lambda (val node) (js-call changes :push (js-array val node)))
+                           (js-object :ariaChecked t))))
+            (js-call btnA :click)
+            (eq (js-call btnA :getAttribute "aria-pressed") "true")
+            (eq (js-call btnA :getAttribute "aria-checked") "true")
+            (eq (js-call btnB :getAttribute "aria-pressed") "false")
+            (eq (js-call btnB :getAttribute "aria-checked") "false")
+            (deepEq changes (js-array (js-array "open" btnA)))
+
+            (js-call btnB :click)
+            (eq (js-call btnA :getAttribute "aria-pressed") "false")
+            (eq (js-call btnB :getAttribute "aria-pressed") "true")
+            (eq (js-length changes) 2)
+
+            (funcall destroy)
+            (js-call btnA :click)
+            (eq (js-length changes) 2)
+            (eq (js-call btnB :getAttribute "aria-pressed") "true"))))
+
+      (test "bindToggleGroup supports allowDeselect restoring defaultValue"
+        (lambda ()
+          (let* ((doc (makeDoc))
+                 (btnAll (makeNode doc "button" (js-object :data-filter "all" :aria-pressed "true")))
+                 (btnTodo (makeNode doc "button" (js-object :data-filter "todo" :aria-pressed "false")))
+                 (changes (js-array)))
+            (bindToggleGroup
+             (js-array btnAll btnTodo)
+             "data-filter"
+             (lambda (val) (js-call changes :push val))
+             (js-object :allowDeselect t :defaultValue "all"))
+
+            (js-call btnTodo :click)
+            (deepEq changes (js-array "todo"))
+            (eq (js-call btnTodo :getAttribute "aria-pressed") "true")
+            (eq (js-call btnAll :getAttribute "aria-pressed") "false")
+
+            (js-call btnTodo :click)
+            (deepEq changes (js-array "todo" "all"))
+            (eq (js-call btnTodo :getAttribute "aria-pressed") "false")
+            (eq (js-call btnAll :getAttribute "aria-pressed") "true")
+
+            (js-call btnAll :click)
+            (deepEq changes (js-array "todo" "all" "all"))
+            (eq (js-call btnAll :getAttribute "aria-pressed") "true"))))
+
+      (test "showToast creates accessible toast region and dismisses"
+        (lambda ()
+          (let* ((doc (makeDoc))
+                 (body (get doc :body))
+                 (toastObj (showToast doc "Agenda cancelled" (js-object :kind "error")))
+                 (toastEl (get toastObj :element)))
+            (eq (js-length (get body :children)) 1)
+            (eq (js-call toastEl :getAttribute "role") "alert")
+            (eq (js-call toastEl :getAttribute "data-kind") "error")
+            (eq (get (aref (get toastEl :children) 0) :textContent) "Agenda cancelled")
+            (js-call (aref (get toastEl :children) 1) :click)
+            (eq (get toastEl :removed) t))))
+
+      (test "copyText uses clipboard API and falls back to execCommand"
+        (async ()
+          (let* ((wrote nil)
+                 (clipDoc (js-object
+                           :defaultView (js-object
+                                         :navigator (js-object
+                                                     :clipboard (js-object
+                                                                 :writeText (async (text)
+                                                                              (setq wrote text))))))))
+            (await (copyText clipDoc "https://example.test/note"))
+            (eq wrote "https://example.test/note")
+
+            (let ((appended nil)
+                  (removed false)
+                  (execCmd nil))
+              (let ((makeFallbackDoc
+                     (lambda (execOk clipboard)
+                       (js-object
+                        :defaultView (js-object
+                                      :navigator (if clipboard
+                                                     (js-object :clipboard clipboard)
+                                                   (js-object)))
+                        :body (js-object :append (lambda (n) (setq appended n)))
+                        :createElement (lambda (tag)
+                                         (let ((n (makeNode nil tag nil)))
+                                           (put n :remove (lambda () (setq removed t)))
+                                           n))
+                        :execCommand (lambda (cmd)
+                                       (setq execCmd cmd)
+                                       execOk)))))
+                (await (copyText (funcall makeFallbackDoc t nil) "fallback-1"))
+                (eq (get appended :value) "fallback-1")
+                (eq execCmd "copy")
+                (eq removed t)
+
+                (setq removed false)
+                (let ((rejectingClip (js-object
+                                      :writeText (async ()
+                                                   (throw (new globalThis.Error "denied"))))))
+                  (await (copyText (funcall makeFallbackDoc t rejectingClip) "fallback-2"))
+                  (eq (get appended :value) "fallback-2")
+                  (eq removed t))
+
+                (await (rejects
+                        (lambda () (copyText (funcall makeFallbackDoc false nil) "nope"))
+                        (js* "/Copy command failed/")))))))))))

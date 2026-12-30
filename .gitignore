@@ -9,3 +9,5 @@ coverage/
 .eliscript-cache/
 assets/raw/
 assets/dist/eliscript-project.json
+assets/test-raw/
+assets/test-dist/

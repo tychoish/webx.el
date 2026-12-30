@@ -135,9 +135,9 @@ make check-frontend
 make build-frontend
 #+end_src
 
-External validation tasks (unit tests via =node --test= and optional =.eli=
-linting) are discovered automatically by =builder.el= via the =Makefile= or
-run directly:
+External validation tasks (frontend unit tests authored in =test/frontend/*.test.eli=
+and run via =node --test=, plus optional =.eli= linting) are discovered
+automatically by =builder.el= via the =Makefile= or run directly:
 
 #+begin_src bash
 make test-frontend

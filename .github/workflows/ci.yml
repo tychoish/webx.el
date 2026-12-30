@@ -42,23 +42,34 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build and check Eliscript bundles (pure Emacs)
+      - name: Build and check Eliscript bundles and tests (pure Emacs)
         run: |
           emacs -Q --batch -L . \
-            --eval "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory))"
+            --eval "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (webx-build-frontend-tests default-directory))"
 
       - name: Verify committed bundles match source
         run: git diff --exit-code assets/dist
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-dist
+          path: assets/test-dist
+
   frontend-test:
     runs-on: ubuntu-latest
+    needs: frontend-build
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-test-dist
+          path: assets/test-dist
 
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
 
       - name: Run frontend unit tests
-        run: node --test test/frontend/*.test.mjs
+        run: node --test assets/test-dist/*.test.mjs

@@ -476,22 +476,56 @@ Runs purely in Emacs Lisp when `webx-build-backend' is `seed'."
       dist-dir)))
 
 ;;;###autoload
+(defun webx-build-frontend-tests (&optional directory)
+  "Compile and stage `test/frontend/*.test.eli' in DIRECTORY.
+Outputs into `assets/test-dist/' (matching the depth of `test/frontend/' so
+relative `../../assets/dist/' imports resolve identically).  Returns the list
+of staged `*.test.mjs' paths, or nil when no `.test.eli' suites exist."
+  (interactive "DFrontend project directory: ")
+  (let* ((root (expand-file-name (or directory default-directory)))
+         (test-dir (expand-file-name "test/frontend" root))
+         (eli-files (and (file-directory-p test-dir)
+                         (directory-files test-dir t "\\.test\\.eli\\'"))))
+    (when eli-files
+      (let* ((eli-root (webx-build-bootstrap))
+             (raw-dir (expand-file-name "assets/test-raw" root))
+             (dist-dir (expand-file-name "assets/test-dist" root))
+             (runtime-dir (expand-file-name "runtime" eli-root)))
+        (webx-build--compile-seed-eval
+         root eli-root
+         `(progn
+            (require 'eliscript-project)
+            (eliscript-project-execute
+             (eliscript-project-request-create
+              :entries ',eli-files
+              :root ,test-dir
+              :out-dir ,raw-dir
+              :use-cache nil))))
+        (webx-build--stage-dist raw-dir dist-dir runtime-dir eli-root)
+        (directory-files dist-dir t "\\.test\\.mjs\\'")))))
+
+;;;###autoload
 (defun webx-test-frontend (&optional directory skip-build)
   "Run frontend unit tests in DIRECTORY via `node --test'.
-Builds `assets/dist/' first unless SKIP-BUILD is non-nil."
+Compiles and stages `test/frontend/*.test.eli' suites (and runs any
+`test/frontend/*.test.mjs' files).  Builds `assets/dist/' first unless
+SKIP-BUILD is non-nil."
   (interactive (list (read-directory-name "Frontend project directory: ")
                      current-prefix-arg))
   (let* ((root (expand-file-name (or directory default-directory)))
          (test-dir (expand-file-name "test/frontend" root)))
     (unless (file-directory-p test-dir)
       (user-error "Missing frontend test directory: %s" test-dir))
-    (let ((files (directory-files test-dir t "\\.test\\.mjs\\'")))
-      (unless files
-        (user-error "No *.test.mjs files found in %s" test-dir))
+    (let ((eli-files (directory-files test-dir t "\\.test\\.eli\\'"))
+          (mjs-files (directory-files test-dir t "\\.test\\.mjs\\'")))
+      (unless (or eli-files mjs-files)
+        (user-error "No *.test.eli or *.test.mjs files found in %s" test-dir))
       (unless skip-build
         (webx-build-frontend root))
-      (let ((output (apply #'webx-build--run root (webx-build--node)
-                           "--test" files)))
+      (let* ((staged (and eli-files (webx-build-frontend-tests root)))
+             (files (append staged mjs-files))
+             (output (apply #'webx-build--run root (webx-build--node)
+                            "--test" files)))
         (when (called-interactively-p 'interactive)
           (message "%s" (string-trim output)))
         output))))

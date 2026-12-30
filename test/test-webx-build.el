@@ -118,5 +118,13 @@
     (should root)
     (should (webx-build--eliscript-root-p root))))
 
+(ert-deftest webx-build-frontend-tests-returns-nil-when-no-eli-suites ()
+  (let ((dir (make-temp-file "webx-build-noeli-" t)))
+    (unwind-protect
+        (progn
+          (make-directory (expand-file-name "test/frontend" dir) t)
+          (should-not (webx-build-frontend-tests dir)))
+      (delete-directory dir t))))
+
 (provide 'test-webx-build)
 ;;; test-webx-build.el ends here

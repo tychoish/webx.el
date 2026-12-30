@@ -1,0 +1,30 @@
+(module webx.test.fuzzy
+  (import "node:test" describe test)
+  (import "../../assets/dist/fuzzy.mjs" fuzzyFilter fuzzyScore)
+  (import "./test-helper.eli" eq deepEq gt)
+
+  (describe "webx.fuzzy"
+    (lambda ()
+      (test "scores empty query, non-match, and boundary preference"
+        (lambda ()
+          (eq (get (fuzzyScore "" "alpha") :matched) t)
+          (eq (get (fuzzyScore "zzz" "alpha") :matched) false)
+          (eq (get (fuzzyScore "xyz" "ab") :matched) false)
+          (let ((exact (fuzzyScore "web" "web-server"))
+                (boundary (fuzzyScore "ws" "web-server"))
+                (middle (fuzzyScore "ws" "blowfish")))
+            (eq (get exact :matched) t)
+            (eq (get boundary :matched) t)
+            (eq (get middle :matched) t)
+            (gt (get boundary :score) (get middle :score))
+            (deepEq (get boundary :indices) (js-array 0 4)))))
+
+      (test "filters and sorts descending by score"
+        (lambda ()
+          (let* ((items (js-array
+                         (js-object :name "x_alpha_note")
+                         (js-object :name "alpha-note")
+                         (js-object :name "unrelated")))
+                 (results (fuzzyFilter "an" items (lambda (it) (get it :name))))
+                 (names (js-call results :map (lambda (r) (get (get r :item) :name)))))
+            (deepEq names (js-array "alpha-note" "x_alpha_note"))))))))
