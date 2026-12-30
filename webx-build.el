@@ -1,17 +1,21 @@
-;;; webx-build.el --- Elisp frontend build orchestration -*- lexical-binding: t; -*-
+;;; webx-build.el --- Pure-Elisp frontend build orchestration -*- lexical-binding: t; -*-
 
 ;; Author: sam kleinman <sam@tychoish.com>
 ;; This file is not part of GNU Emacs.
 
 ;;; Commentary:
-;; Centralized Eliscript toolchain and bundle helpers owned by webx.
-;; Consumers keep only `eliscript.json' and their `frontend/*.eli' sources;
-;; prebuilt `assets/dist/' artifacts stay committed so runtime serving and
-;; package installation never require Node or Bun.
+;; Centralized Eliscript toolchain and browser-ESM staging owned by webx.
+;; Consumers keep only `eliscript.json' and their `frontend/*.eli' sources.
+;; Building and core static checking run entirely in Emacs Lisp via
+;; Eliscript's seed compiler and `webx-build--stage-dist', requiring neither
+;; Bun nor Node.js.  External validation (optional `.eli' lint rules,
+;; `node --test' frontend unit tests, and Playwright E2E) lives in separate
+;; helpers invoked explicitly.
 
 ;;; Code:
 
 (require 'json)
+(require 'map)
 (require 'subr-x)
 
 (defconst webx-build--directory
@@ -19,33 +23,69 @@
   "Directory containing `webx-build.el' and shared frontend tooling.")
 
 (defgroup webx-build nil
-  "Elisp frontend build and bootstrap helpers for webx."
+  "Pure-Elisp frontend build and bootstrap helpers for webx."
   :group 'webx)
 
-(defcustom webx-build-bun-executable "bun"
-  "Executable name or path for Bun, used only to rebuild Eliscript assets."
+(defcustom webx-build-backend 'seed
+  "Compiler backend used by `webx-build-frontend' and `webx-check-frontend'.
+`seed' uses Eliscript's pure-Emacs compiler (`eliscript-project-cli.el').
+`node' is an optional fallback that invokes Stage 3 host CLIs via Node.js."
+  :type '(choice (const :tag "Pure-Emacs seed compiler" seed)
+                 (const :tag "Optional Node.js Stage 3 CLI" node)))
+
+(defcustom webx-build-node-executable "node"
+  "Executable name or path for Node.js, used only by optional test/lint tasks."
   :type 'string)
 
-(defun webx-build--bun ()
-  "Return the resolved Bun executable path, or signal a `user-error'."
-  (or (executable-find webx-build-bun-executable)
-      (user-error "Cannot find %S on PATH (needed only to rebuild .eli sources)"
-                  webx-build-bun-executable)))
+(defcustom webx-build-eliscript-version "0.1.6"
+  "Pinned Eliscript version used when bootstrapping the cached compiler."
+  :type 'string)
 
-(defun webx-build--tool-path (name)
-  "Return the path to shared CLI tool NAME under webx's `node_modules/.bin'."
-  (expand-file-name (concat "node_modules/.bin/" name) webx-build--directory))
+(defcustom webx-build-eliscript-directory nil
+  "Optional explicit path to an Eliscript checkout containing `compiler/'."
+  :type '(choice (const :tag "Auto-detect" nil)
+                 (directory :tag "Eliscript directory")))
 
-(defun webx-build--host-script (name)
-  "Return the Eliscript host script NAME under `webx-build--directory'.
-Invoking host scripts directly via Bun avoids the `#!/usr/bin/env node'
-shebang on `.bin' wrappers in containers without Node.js."
-  (expand-file-name (concat "node_modules/eliscript/bootstrap/host/" name)
-                    webx-build--directory))
+(defcustom webx-build-cache-directory
+  (expand-file-name "webx-eliscript"
+                    (or (getenv "XDG_CACHE_HOME")
+                        (expand-file-name ".cache" (or (getenv "HOME") "~"))))
+  "Directory where bootstrapped Eliscript compiler/runtime archives are cached."
+  :type 'directory)
 
-(defun webx-build--bundle-script ()
-  "Return the path to webx's shared `scripts/bundle-dist.mjs'."
-  (expand-file-name "scripts/bundle-dist.mjs" webx-build--directory))
+(defcustom webx-build-eliscript-tarball-url
+  "https://registry.npmjs.org/eliscript/-/eliscript-0.1.6.tgz"
+  "URL for the pinned Eliscript release tarball used by `webx-build-bootstrap'."
+  :type 'string)
+
+(defcustom webx-build-eliscript-tarball-integrity
+  "sha512-pOuA5bhvpyHOBdEAsWU68GczwXHZBnT/mJEJUHqkQgUXPTtxmf0T8iap/7acTEgFs1zyrBzQ0DvO69Kc1cCd8A=="
+  "Expected digest for `webx-build-eliscript-tarball-url'.
+Accepts an npm SRI string (\"sha512-<base64>\" or \"sha256-<base64>\")
+or a hex-encoded SHA-256 string."
+  :type 'string)
+
+(defconst webx-build--bare-runtime-regexp
+  "\\([\"']\\)eliscript/runtime/\\([^\"']+\\)\\1"
+  "Regexp matching bare `eliscript/runtime/...' ESM specifiers.")
+
+(defconst webx-build--any-bare-eliscript-regexp
+  "\\(?:\\b\\(?:import\\|export\\)\\b[^;\"']*?\\bfrom\\s-+\\|\\bimport\\s-*(\\|\\bimport\\s-+\\)\\([\"']eliscript/[^\"']+[\"']\\)"
+  "Regexp matching any remaining bare `eliscript/...' ESM import specifier.")
+
+(defconst webx-build--relative-import-regexp
+  "\\(?:\\b\\(?:import\\|export\\)\\b[^;\"']*?\\bfrom\\s-+\\|\\bimport\\s-*(\\|\\bimport\\s-+\\)[\"']\\(\\.[^\"']+\\)[\"']"
+  "Regexp matching relative ESM import/re-export specifiers.")
+
+(defun webx-build--emacs-executable ()
+  "Return the path to the running Emacs binary."
+  (expand-file-name invocation-name invocation-directory))
+
+(defun webx-build--node ()
+  "Return the resolved Node.js executable path, or signal a `user-error'."
+  (or (executable-find webx-build-node-executable)
+      (user-error "Cannot find %S on PATH (needed only for external test/lint tasks)"
+                  webx-build-node-executable)))
 
 (defun webx-build--run (directory program &rest args)
   "Run PROGRAM with ARGS in DIRECTORY, signaling an error on non-zero exit."
@@ -59,6 +99,114 @@ shebang on `.bin' wrappers in containers without Node.js."
                    (with-current-buffer buffer (string-trim (buffer-string)))))
           (with-current-buffer buffer (buffer-string)))
       (kill-buffer buffer))))
+
+(defun webx-build--eliscript-root-p (dir)
+  "Return non-nil when DIR holds Eliscript's seed compiler CLI."
+  (and dir
+       (file-readable-p
+        (expand-file-name "compiler/eliscript-project-cli.el" dir))))
+
+(defun webx-build--cached-eliscript-directory ()
+  "Return the versioned cache directory for `webx-build-eliscript-version'."
+  (expand-file-name webx-build-eliscript-version webx-build-cache-directory))
+
+(defun webx-build--locate-on-load-path ()
+  "Locate an Eliscript compiler root from `load-path', or return nil."
+  (when-let* ((cli (locate-library "eliscript-project-cli")))
+    (let* ((compiler-dir (directory-file-name (file-name-directory cli)))
+           (parent (directory-file-name (file-name-directory compiler-dir))))
+      (cond
+       ((webx-build--eliscript-root-p parent) parent)
+       ((webx-build--eliscript-root-p compiler-dir) compiler-dir)))))
+
+(defun webx-build--eliscript-root ()
+  "Return the resolved Eliscript toolchain directory, or nil if unavailable."
+  (let ((candidates
+         (list webx-build-eliscript-directory
+               (webx-build--locate-on-load-path)
+               (expand-file-name "node_modules/eliscript" webx-build--directory)
+               (webx-build--cached-eliscript-directory))))
+    (seq-find #'webx-build--eliscript-root-p candidates)))
+
+(defun webx-build--compute-digest (raw-bytes expected)
+  "Compute digest of unibyte RAW-BYTES matching EXPECTED's format."
+  (cond
+   ((string-prefix-p "sha512-" expected)
+    (concat "sha512-"
+            (base64-encode-string
+             (secure-hash 'sha512 raw-bytes nil nil t) t)))
+   ((string-prefix-p "sha256-" expected)
+    (concat "sha256-"
+            (base64-encode-string
+             (secure-hash 'sha256 raw-bytes nil nil t) t)))
+   (t (secure-hash 'sha256 raw-bytes))))
+
+(defun webx-build--verify-digest (file expected)
+  "Signal an error unless FILE matches digest string EXPECTED."
+  (unless (and expected (not (string-empty-p expected)))
+    (error "Refusing to extract unverified Eliscript archive: missing integrity digest"))
+  (let* ((raw-bytes
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (insert-file-contents-literally file)
+            (buffer-string)))
+         (actual (webx-build--compute-digest raw-bytes expected)))
+    (unless (string= actual expected)
+      (error "Eliscript archive integrity mismatch: expected %s, got %s"
+             expected actual))))
+
+(defun webx-build--extract-archive (archive target-dir)
+  "Extract compiler, runtime, and license files from ARCHIVE into TARGET-DIR."
+  (let* ((parent (file-name-directory (directory-file-name target-dir)))
+         (staging (make-temp-file "webx-eliscript-stage-" t))
+         (tar (or (executable-find "tar")
+                  (user-error "Cannot find `tar' on PATH to extract Eliscript archive"))))
+    (unwind-protect
+        (progn
+          (webx-build--run staging tar "-xzf" archive "--strip-components=1"
+                           "package/compiler"
+                           "package/runtime"
+                           "package/COPYING.RUNTIME"
+                           "package/LICENSE")
+          (unless (webx-build--eliscript-root-p staging)
+            (error "Extracted Eliscript archive lacks compiler/eliscript-project-cli.el"))
+          (make-directory parent t)
+          (when (file-exists-p target-dir)
+            (delete-directory target-dir t))
+          (rename-file staging target-dir))
+      (when (file-exists-p staging)
+        (delete-directory staging t)))))
+
+;;;###autoload
+(defun webx-build-bootstrap (&optional force)
+  "Ensure Eliscript's seed compiler and runtime are available locally.
+Returns the resolved Eliscript root directory.  When FORCE is non-nil or no
+local checkout is found, download and verify the pinned archive into
+`webx-build-cache-directory'."
+  (interactive "P")
+  (or (and (not force) (webx-build--eliscript-root))
+      (let* ((url webx-build-eliscript-tarball-url)
+             (integrity webx-build-eliscript-tarball-integrity)
+             (target (webx-build--cached-eliscript-directory))
+             (archive (make-temp-file "webx-eliscript-" nil ".tgz")))
+        (unless (and url (not (string-empty-p url)))
+          (user-error "Eliscript compiler not found; set `webx-build-eliscript-directory' or install `eliscript-compiler'"))
+        (unwind-protect
+            (progn
+              (message "webx-build: downloading Eliscript %s to %s"
+                       webx-build-eliscript-version target)
+              (url-copy-file url archive t)
+              (webx-build--verify-digest archive integrity)
+              (webx-build--extract-archive archive target)
+              target)
+          (when (file-exists-p archive)
+            (delete-file archive))))))
+
+(defun webx-build--host-script (name)
+  "Return the Eliscript Node host script NAME under the resolved root."
+  (let ((root (or (webx-build--eliscript-root)
+                  (user-error "Cannot locate Eliscript host script %s" name))))
+    (expand-file-name (concat "bootstrap/host/" name) root)))
 
 (defun webx-build--ensure-config (directory)
   "Return the expanded `eliscript.json' path in DIRECTORY.
@@ -83,63 +231,291 @@ When absent and `frontend/*.eli' exists, synthesize a temporary config."
                        (cache . :json-false)))))
           tmp)))))
 
-;;;###autoload
-(defun webx-build-bootstrap ()
-  "Ensure webx's shared Eliscript toolchain is installed."
-  (interactive)
-  (let ((bun (webx-build--bun))
-        (build-bin (webx-build--tool-path "eliscript-build"))
-        (check-bin (webx-build--tool-path "eliscript-check")))
-    (unless (and (file-executable-p build-bin)
-                 (file-executable-p check-bin))
-      (message "webx-build: installing shared Eliscript toolchain in %s"
-               webx-build--directory)
-      (webx-build--run webx-build--directory bun "install" "--frozen-lockfile"))
-    t))
+(defun webx-build--normalize-rel (rel)
+  "Validate relative path REL does not escape its root directory."
+  (when (file-name-absolute-p rel)
+    (error "Refusing absolute runtime import: %s" rel))
+  (let ((parts nil))
+    (dolist (segment (split-string rel "/" t))
+      (cond
+       ((string= segment "."))
+       ((string= segment "..")
+        (unless parts
+          (error "Runtime import escapes runtime directory: %s" rel))
+        (pop parts))
+       (t (push segment parts))))
+    (string-join (nreverse parts) "/")))
+
+(defun webx-build--relative-specifier (from-rel to-rel prefix)
+  "Return a relative ESM specifier from FROM-REL to TO-REL under PREFIX.
+FROM-REL is nil for top-level entry modules in `dist-dir'; otherwise it is a
+path relative to `dist-dir/runtime/'."
+  (if (null from-rel)
+      (concat prefix to-rel)
+    (let* ((from-dir (or (file-name-directory from-rel) ""))
+           (rel (file-relative-name to-rel (if (string-empty-p from-dir) "." from-dir))))
+      (if (or (string-prefix-p "./" rel) (string-prefix-p "../" rel))
+          rel
+        (concat "./" rel)))))
+
+(defun webx-build--rewrite-and-collect (file from-rel)
+  "Rewrite bare `eliscript/runtime/' imports in FILE and return referenced deps.
+FROM-REL is nil for entry modules in `dist-dir', or the runtime-relative path
+for modules under `dist-dir/runtime/'.  Preserves line counts for source maps."
+  (let ((deps nil))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (goto-char (point-min))
+      (while (re-search-forward webx-build--bare-runtime-regexp nil t)
+        (let* ((quote-ch (match-string 1))
+               (raw-dep (match-string 2))
+               (dep (webx-build--normalize-rel raw-dep))
+               (spec (webx-build--relative-specifier from-rel dep "./runtime/")))
+          (replace-match (concat quote-ch spec quote-ch) t t)
+          (push dep deps)))
+      (when from-rel
+        (goto-char (point-min))
+        (while (re-search-forward webx-build--relative-import-regexp nil t)
+          (let* ((raw-rel (match-string 1))
+                 (base-dir (or (file-name-directory from-rel) ""))
+                 (joined (concat base-dir raw-rel))
+                 (dep (webx-build--normalize-rel joined)))
+            (push dep deps))))
+      (goto-char (point-min))
+      (when (re-search-forward webx-build--any-bare-eliscript-regexp nil t)
+        (error "Unresolved bare Eliscript specifier %s in %s"
+               (match-string 1) file))
+      (write-region (point-min) (point-max) file nil 'silent))
+    (nreverse deps)))
+
+(defun webx-build--compile-seed-eval (root eliscript-root form)
+  "Run Eliscript seed compiler FORM in a clean batch Emacs subprocess.
+ROOT is the working directory and ELISCRIPT-ROOT holds `compiler/'."
+  (let ((compiler-dir (expand-file-name "compiler" eliscript-root)))
+    (webx-build--run root (webx-build--emacs-executable)
+                     "--batch" "-Q" "-L" compiler-dir
+                     "--eval" (prin1-to-string form))))
+
+(defun webx-build--ensure-runtime-file (rel runtime-dir eliscript-root)
+  "Return the path to runtime module REL under RUNTIME-DIR.
+If the `.mjs' file is absent and its `.eli' source exists in ELISCRIPT-ROOT,
+compile it with the seed compiler."
+  (let ((src (expand-file-name rel runtime-dir)))
+    (cond
+     ((file-readable-p src) src)
+     ((and eliscript-root (string-suffix-p ".mjs" rel))
+      (let* ((eli-rel (concat (string-remove-suffix ".mjs" rel) ".eli"))
+             (eli-src (expand-file-name eli-rel runtime-dir)))
+        (unless (file-readable-p eli-src)
+          (error "Missing Eliscript runtime module %s (checked %s)" rel runtime-dir))
+        (webx-build--compile-seed-eval
+         eliscript-root eliscript-root
+         `(progn
+            (require 'eliscript-project)
+            (eliscript-project-execute
+             (eliscript-project-request-create
+              :entries (list ,eli-src)
+              :root ,runtime-dir
+              :out-dir ,runtime-dir
+              :use-cache nil))))
+        (unless (file-readable-p src)
+          (error "Seed compiler did not produce expected runtime module %s" src))
+        src))
+     (t (error "Missing Eliscript runtime module %s (checked %s)" rel runtime-dir)))))
+
+(defun webx-build--stage-dist (raw-dir dist-dir runtime-dir &optional eliscript-root)
+  "Stage compiled ESM modules from RAW-DIR into DIST-DIR.
+Rewrites bare `eliscript/runtime/' imports to relative specifiers in place
+\(preserving line counts for Source Map v3) and copies each transitively
+referenced runtime module from RUNTIME-DIR once into DIST-DIR/runtime/.
+Copies COPYING.RUNTIME from ELISCRIPT-ROOT when present."
+  (let* ((raw (expand-file-name raw-dir))
+         (dist (expand-file-name dist-dir))
+         (rt-src (expand-file-name runtime-dir))
+         (rt-dist (expand-file-name "runtime" dist)))
+    (unless (file-directory-p raw)
+      (error "Missing Eliscript output directory: %s" raw))
+    (let ((entries (directory-files raw nil "\\.mjs\\'")))
+      (unless entries
+        (error "No .mjs entrypoints found in %s" raw))
+      (make-directory dist t)
+      (when (file-exists-p rt-dist)
+        (delete-directory rt-dist t))
+      (let ((queue nil)
+            (visited (make-hash-table :test #'equal))
+            (runtime-count 0))
+        (dolist (name entries)
+          (let ((src (expand-file-name name raw))
+                (dst (expand-file-name name dist))
+                (map-src (expand-file-name (concat name ".map") raw))
+                (map-dst (expand-file-name (concat name ".map") dist)))
+            (copy-file src dst t)
+            (when (file-readable-p map-src)
+              (copy-file map-src map-dst t))
+            (dolist (dep (webx-build--rewrite-and-collect dst nil))
+              (unless (map-elt visited dep)
+                (setq queue (nconc queue (list dep)))))))
+        (while queue
+          (let ((rel (pop queue)))
+            (unless (map-elt visited rel)
+              (setf (map-elt visited rel) t)
+              (let* ((src (webx-build--ensure-runtime-file rel rt-src eliscript-root))
+                     (dst (expand-file-name rel rt-dist))
+                     (map-src (concat src ".map"))
+                     (map-dst (concat dst ".map")))
+                (make-directory (file-name-directory dst) t)
+                (copy-file src dst t)
+                (when (file-readable-p map-src)
+                  (copy-file map-src map-dst t))
+                (setq runtime-count (1+ runtime-count))
+                (dolist (dep (webx-build--rewrite-and-collect dst rel))
+                  (unless (map-elt visited dep)
+                    (setq queue (nconc queue (list dep)))))))))
+        (when (and eliscript-root (> runtime-count 0))
+          (let ((copying (expand-file-name "COPYING.RUNTIME" eliscript-root)))
+            (when (file-readable-p copying)
+              (make-directory rt-dist t)
+              (copy-file copying (expand-file-name "COPYING.RUNTIME" rt-dist) t))))
+        (list :modules (length entries)
+              :runtime-files runtime-count
+              :dist-dir dist)))))
+
+(defun webx-build--compile-seed (root config out-dir eliscript-root)
+  "Compile project CONFIG in ROOT into OUT-DIR using Eliscript's seed compiler."
+  (webx-build--compile-seed-eval
+   root eliscript-root
+   `(progn
+      (require 'eliscript-project)
+      (let ((request (eliscript-project-read-configuration ,config)))
+        (setf (eliscript-project-request-out-dir request) ,out-dir)
+        (setf (eliscript-project-request-use-cache request) nil)
+        (let ((result (eliscript-project-execute request)))
+          (princ (mapconcat #'identity
+                            (eliscript-project-build-result-entry-outputs result)
+                            "\n"))
+          (princ "\n"))))))
+
+(defun webx-build--compile-node (root config out-dir)
+  "Compile project CONFIG in ROOT into OUT-DIR using the optional Node CLI."
+  (webx-build--run root (webx-build--node)
+                   (webx-build--host-script "project-cli.mjs")
+                   "--config" config
+                   "--out-dir" out-dir
+                   "--no-cache"))
+
+(defun webx-build--check-with-backend (root config eli-root)
+  "Run core static checks for CONFIG in ROOT using `webx-build-backend'."
+  (pcase webx-build-backend
+    ('seed
+     (let ((tmp (make-temp-file "webx-check-" t)))
+       (unwind-protect
+           (webx-build--compile-seed root config tmp eli-root)
+         (when (file-exists-p tmp)
+           (delete-directory tmp t)))))
+    ('node
+     (webx-build--run root (webx-build--node)
+                      (webx-build--host-script "check-cli.mjs")
+                      "--config" config))
+    (_ (user-error "Unsupported `webx-build-backend': %S"
+                   webx-build-backend))))
 
 ;;;###autoload
 (defun webx-check-frontend (&optional directory)
-  "Typecheck/lint Eliscript sources in DIRECTORY (default `default-directory')."
+  "Run Eliscript core static analysis in DIRECTORY (default `default-directory').
+Uses the pure-Emacs seed compiler into a temporary directory unless
+`webx-build-backend' is `node'.  Does not require JS linting."
   (interactive "DFrontend project directory: ")
   (let* ((root (expand-file-name (or directory default-directory)))
-         (config (webx-build--ensure-config root)))
+         (config (webx-build--ensure-config root))
+         (eli-root (webx-build-bootstrap))
+         (output (webx-build--check-with-backend root config eli-root)))
+    (when (called-interactively-p 'interactive)
+      (message "%s" (string-trim output)))
+    output))
+
+;;;###autoload
+(defun webx-lint-frontend (&optional directory strict)
+  "Run optional Eliscript `.eli' lint rules in DIRECTORY via Node.js.
+When STRICT is non-nil, pass `--strict' so warnings exit non-zero.
+This is an external validation helper and is never run during builds."
+  (interactive (list (read-directory-name "Frontend project directory: ")
+                     current-prefix-arg))
+  (let* ((root (expand-file-name (or directory default-directory)))
+         (config (webx-build--ensure-config root))
+         (args (append (list (webx-build--host-script "check-cli.mjs")
+                             "--config" config "--lint")
+                       (when strict (list "--strict")))))
     (webx-build-bootstrap)
-    (let ((output (webx-build--run root (webx-build--bun)
-                                   (webx-build--host-script "check-cli.mjs")
-                                   "--config" config)))
+    (let ((output (apply #'webx-build--run root (webx-build--node) args)))
       (when (called-interactively-p 'interactive)
         (message "%s" (string-trim output)))
       output)))
 
 ;;;###autoload
 (defun webx-build-frontend (&optional directory)
-  "Compile and bundle Eliscript sources in DIRECTORY into `assets/dist/'."
+  "Compile and stage Eliscript sources in DIRECTORY into `assets/dist/'.
+Runs purely in Emacs Lisp when `webx-build-backend' is `seed'."
   (interactive "DFrontend project directory: ")
   (let* ((root (expand-file-name (or directory default-directory)))
          (config (webx-build--ensure-config root))
          (raw-dir (expand-file-name "assets/raw" root))
-         (dist-dir (expand-file-name "assets/dist" root)))
-    (webx-build-bootstrap)
-    (webx-build--run root (webx-build--bun)
-                     (webx-build--host-script "project-cli.mjs")
-                     "--config" config)
-    (let ((output (webx-build--run root (webx-build--bun)
-                                   (webx-build--bundle-script)
-                                   raw-dir dist-dir)))
+         (dist-dir (expand-file-name "assets/dist" root))
+         (eli-root (webx-build-bootstrap))
+         (runtime-dir (expand-file-name "runtime" eli-root)))
+    (pcase webx-build-backend
+      ('seed (webx-build--compile-seed root config raw-dir eli-root))
+      ('node (webx-build--compile-node root config raw-dir))
+      (_ (user-error "Unsupported `webx-build-backend': %S"
+                     webx-build-backend)))
+    (let ((stats (webx-build--stage-dist raw-dir dist-dir runtime-dir eli-root)))
       (when (called-interactively-p 'interactive)
-        (message "%s" (string-trim output)))
+        (message "Staged %d module(s) and %d runtime file(s) into %s"
+                 (plist-get stats :modules)
+                 (plist-get stats :runtime-files)
+                 dist-dir))
       dist-dir)))
 
 ;;;###autoload
-(defun webx-test-frontend (&optional directory)
-  "Build and run Bun frontend unit tests in DIRECTORY."
-  (interactive "DFrontend project directory: ")
+(defun webx-test-frontend (&optional directory skip-build)
+  "Run frontend unit tests in DIRECTORY via `node --test'.
+Builds `assets/dist/' first unless SKIP-BUILD is non-nil."
+  (interactive (list (read-directory-name "Frontend project directory: ")
+                     current-prefix-arg))
   (let* ((root (expand-file-name (or directory default-directory)))
          (test-dir (expand-file-name "test/frontend" root)))
     (unless (file-directory-p test-dir)
       (user-error "Missing frontend test directory: %s" test-dir))
-    (webx-build-frontend root)
-    (let ((output (webx-build--run root (webx-build--bun) "test" "test/frontend")))
+    (let ((files (directory-files test-dir t "\\.test\\.mjs\\'")))
+      (unless files
+        (user-error "No *.test.mjs files found in %s" test-dir))
+      (unless skip-build
+        (webx-build-frontend root))
+      (let ((output (apply #'webx-build--run root (webx-build--node)
+                           "--test" files)))
+        (when (called-interactively-p 'interactive)
+          (message "%s" (string-trim output)))
+        output))))
+
+;;;###autoload
+(defun webx-test-browser (&optional directory)
+  "Run Playwright browser tests in DIRECTORY."
+  (interactive "DFrontend project directory: ")
+  (let* ((root (expand-file-name (or directory default-directory)))
+         (config (expand-file-name "playwright.config.mjs" root))
+         (local-bin (expand-file-name "node_modules/.bin/playwright" root))
+         (playwright (or (and (file-executable-p local-bin) local-bin)
+                         (executable-find "playwright")
+                         (user-error "Cannot find Playwright executable for %s" root)))
+         (process-environment
+          (if (getenv "CHROMIUM_PATH")
+              process-environment
+            (if-let* ((chromium (or (executable-find "chromium")
+                                    (executable-find "chromium-browser"))))
+                (cons (concat "CHROMIUM_PATH=" chromium) process-environment)
+              process-environment))))
+    (unless (file-readable-p config)
+      (user-error "Missing playwright.config.mjs in: %s" root))
+    (let ((output (webx-build--run root playwright "test")))
       (when (called-interactively-p 'interactive)
         (message "%s" (string-trim output)))
       output)))
