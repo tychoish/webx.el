@@ -456,6 +456,16 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (border-top . "1px solid var(--border)")
       (color . "var(--fg-dim)")
       (font-size . "0.9rem"))
+     (".webx-sr-only"
+      (position . "absolute")
+      (width . "1px")
+      (height . "1px")
+      (padding . "0")
+      (margin . "-1px")
+      (overflow . "hidden")
+      (clip . "rect(0,0,0,0)")
+      (white-space . "nowrap")
+      (border . "0"))
      ("@media (max-width: 768px)"
       (".webx-main" (padding . "12px"))
       (".webx-grid" (grid-template-columns . "1fr"))

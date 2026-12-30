@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bindToggleGroup, el, element } from "../../assets/dist/dom.mjs";
+import { bindToggleGroup, copyText, el, element } from "../../assets/dist/dom.mjs";
 
 function makeFakeNode(tag, attrs = {}) {
   const attrMap = { ...attrs };
@@ -87,5 +87,66 @@ describe("webx.dom", () => {
     btnA.click();
     expect(changes.length).toBe(2);
     expect(btnB.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("copyText uses clipboard API and falls back to execCommand", async () => {
+    let wrote = null;
+    const clipDoc = {
+      defaultView: {
+        navigator: {
+          clipboard: {
+            writeText: async (text) => {
+              wrote = text;
+            },
+          },
+        },
+      },
+    };
+    await copyText(clipDoc, "https://example.test/note");
+    expect(wrote).toBe("https://example.test/note");
+
+    let appended = null;
+    let removed = false;
+    let execCmd = null;
+    const makeFallbackDoc = (execOk, clipboard) => ({
+      defaultView: { navigator: clipboard ? { clipboard } : {} },
+      body: {
+        append(node) {
+          appended = node;
+        },
+      },
+      createElement(tag) {
+        const node = makeFakeNode(tag);
+        node.style = {};
+        node.select = () => {};
+        node.remove = () => {
+          removed = true;
+        };
+        return node;
+      },
+      execCommand(cmd) {
+        execCmd = cmd;
+        return execOk;
+      },
+    });
+
+    await copyText(makeFallbackDoc(true, null), "fallback-1");
+    expect(appended.value).toBe("fallback-1");
+    expect(execCmd).toBe("copy");
+    expect(removed).toBe(true);
+
+    removed = false;
+    const rejectingClip = {
+      writeText: async () => {
+        throw new Error("denied");
+      },
+    };
+    await copyText(makeFallbackDoc(true, rejectingClip), "fallback-2");
+    expect(appended.value).toBe("fallback-2");
+    expect(removed).toBe(true);
+
+    await expect(copyText(makeFallbackDoc(false, null), "nope")).rejects.toThrow(
+      "Copy command failed",
+    );
   });
 });

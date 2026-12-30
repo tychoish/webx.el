@@ -43,4 +43,37 @@
             (funcall (aref cleanups k))
             (setq k (1+ k)))))))
 
-  (export el element bindToggleGroup))
+  (defun copyTextFallback (doc text)
+    (try
+      (let ((area (element doc "textarea" nil))
+            (body (and doc (get doc :body))))
+        (put area :value text)
+        (js-call area :setAttribute "readonly" "")
+        (js-call area :setAttribute "aria-hidden" "true")
+        (when (get area :style)
+          (put (get area :style) :position "fixed")
+          (put (get area :style) :opacity "0")
+          (put (get area :style) :pointerEvents "none"))
+        (unless (and body (get body :append))
+          (throw (new globalThis.Error "Document body unavailable")))
+        (js-call body :append area)
+        (js-call area :select)
+        (let ((ok (js-call doc :execCommand "copy")))
+          (js-call area :remove)
+          (if ok
+              (js-call globalThis.Promise :resolve t)
+            (js-call globalThis.Promise :reject (new globalThis.Error "Copy command failed")))))
+      (catch err
+        (js-call globalThis.Promise :reject err))))
+
+  (defun copyText (doc text)
+    (let* ((win (and doc (get doc :defaultView)))
+           (nav (or (and win (get win :navigator))
+                    (js* "typeof navigator !== 'undefined' ? navigator : null")))
+           (clip (and nav (get nav :clipboard))))
+      (if (and clip (get clip :writeText))
+          (js-call (js-call clip :writeText text)
+            :catch (lambda (_err) (copyTextFallback doc text)))
+        (copyTextFallback doc text))))
+
+  (export el element bindToggleGroup copyText))

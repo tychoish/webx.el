@@ -1673,11 +1673,73 @@ function bindToggleGroup(buttons, attr, onChange, options) {
     };
   }
 }
+function copyTextFallback(doc, text) {
+  try {
+    {
+      let area = element(doc, "textarea", null);
+      let body = ((__eliscript_value_3) => __eliscript_truthy6(__eliscript_value_3) ? doc["body"] : __eliscript_value_3)(doc);
+      area["value"] = text;
+      area["setAttribute"]("readonly", "");
+      area["setAttribute"]("aria-hidden", "true");
+      if (__eliscript_truthy6(area["style"])) {
+        area["style"]["position"] = "fixed";
+        area["style"]["opacity"] = "0";
+        area["style"]["pointerEvents"] = "none";
+      }
+      if (!(__eliscript_truthy6(body) && __eliscript_truthy6(body["append"]))) {
+        ((__eliscript_value_4) => {
+          throw __eliscript_value_4;
+        })(new globalThis.Error("Document body unavailable"));
+      }
+      body["append"](area);
+      area["select"]();
+      {
+        let ok = doc["execCommand"]("copy");
+        area["remove"]();
+        if (__eliscript_truthy6(ok)) {
+          return globalThis.Promise["resolve"](true);
+        } else {
+          return globalThis.Promise["reject"](new globalThis.Error("Copy command failed"));
+        }
+      }
+    }
+  } catch (err) {
+    return globalThis.Promise["reject"](err);
+  }
+}
+function copyText(doc, text) {
+  {
+    const __eliscript_value_5 = ((__eliscript_value_6) => __eliscript_truthy6(__eliscript_value_6) ? doc["defaultView"] : __eliscript_value_6)(doc);
+    {
+      let win = __eliscript_value_5;
+      {
+        const __eliscript_value_7 = ((__eliscript_value_8) => __eliscript_truthy6(__eliscript_value_8) ? __eliscript_value_8 : typeof navigator !== "undefined" ? navigator : null)(((__eliscript_value_9) => __eliscript_truthy6(__eliscript_value_9) ? win["navigator"] : __eliscript_value_9)(win));
+        {
+          let nav = __eliscript_value_7;
+          {
+            const __eliscript_value_10 = ((__eliscript_value_11) => __eliscript_truthy6(__eliscript_value_11) ? nav["clipboard"] : __eliscript_value_11)(nav);
+            {
+              let clip = __eliscript_value_10;
+              if (__eliscript_truthy6(clip) && __eliscript_truthy6(clip["writeText"])) {
+                return clip["writeText"](text)["catch"]((_err) => {
+                  return copyTextFallback(doc, text);
+                });
+              } else {
+                return copyTextFallback(doc, text);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
 export {
   bindToggleGroup,
+  copyText,
   el,
   element
 };
 
-//# debugId=5321C78730C4256064756E2164756E21
+//# debugId=B5175463E5FAC11164756E2164756E21
 //# sourceMappingURL=dom.mjs.map

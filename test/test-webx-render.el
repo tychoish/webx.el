@@ -119,7 +119,7 @@
                    ".webx-badge" ".webx-badge[data-state=open]"
                    ".webx-badge[data-state=ok]" ".webx-badge[data-state=warn]"
                    ".webx-badge[data-state=error]" ".webx-badge[data-state=closed]"
-                   ".webx-pill" ".webx-main--full-bleed"))
+                   ".webx-pill" ".webx-main--full-bleed" ".webx-sr-only"))
       (should (string-search sel css))))
   (cl-letf (((symbol-function 'modus-themes-get-color-value)
              (lambda (&rest _) "unspecified"))
