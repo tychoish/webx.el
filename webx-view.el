@@ -230,6 +230,151 @@ Returns nil when ITEMS is empty.  Works without JavaScript or CSS;
                                              ,description)))))))
                        items))))))
 
+(cl-defun webx-tab-bar (&key id (label "Views") items (position 'top)
+                             (scrollable t) class tabs-root)
+  "Render a link- or button-backed tab strip for ITEMS.
+Each item plist takes :id, :label, and optional :href, :count, :active,
+:current, :aria-label, and :attrs.  When any item supplies :href, render
+a `<nav>' landmark with `aria-current=\"page\"' links; otherwise render
+a `role=\"tablist\"' container with `role=\"tab\"' buttons carrying
+`aria-selected'.  POSITION is `top' or `bottom'; SCROLLABLE enables
+horizontal scroll-snap.  Returns nil when ITEMS is empty."
+  (when id (webx-view--identity id))
+  (unless (memq position '(top bottom))
+    (user-error "Tab bar position must be top or bottom"))
+  (when items
+    (let* ((has-links (seq-some (lambda (item) (plist-get item :href)) items))
+           (bar-classes
+            (string-join
+             (delq nil
+                   (list "webx-tab-bar"
+                         (if (eq position 'bottom)
+                             "webx-tab-bar--bottom"
+                           "webx-tab-bar--top")
+                         (when scrollable "webx-tab-bar--scroll")
+                         class))
+             " "))
+           (root-attrs
+            (delq nil
+                  (list (when id (cons 'id id))
+                        (cons 'class bar-classes)
+                        (cons 'aria-label label)
+                        (unless has-links '(role . "tablist"))
+                        (when tabs-root '(data-webx-tabs . "true")))))
+           (children
+            (seq-map
+             (lambda (item)
+               (let* ((item-id (format "%s" (or (plist-get item :id) "")))
+                      (item-label (plist-get item :label))
+                      (href (plist-get item :href))
+                      (count (plist-get item :count))
+                      (active (or (plist-get item :active)
+                                  (plist-get item :current)))
+                      (aria-label (plist-get item :aria-label))
+                      (extra (plist-get item :attrs))
+                      (el-class (if active "webx-tab webx-tab--active" "webx-tab"))
+                      (attrs
+                       (append
+                        (delq nil
+                              (list (cons 'class el-class)
+                                    (when (not (string-empty-p item-id))
+                                      (cons 'data-webx-tab item-id))
+                                    (if href
+                                        (cons 'href href)
+                                      '(type . "button"))
+                                    (unless href '(role . "tab"))
+                                    (if href
+                                        (when active '(aria-current . "page"))
+                                      (cons 'aria-selected
+                                            (if active "true" "false")))
+                                    (when aria-label
+                                      (cons 'aria-label aria-label))))
+                        extra)))
+                 `(,(if href 'a 'button) ,attrs
+                   (span ((class . "webx-tab-label")) ,item-label)
+                   ,@(when (not (null count))
+                       `((span ((class . "webx-tab-count"))
+                               ,(format "%s" count)))))))
+             items)))
+      `(,(if has-links 'nav 'div) ,root-attrs ,@children))))
+
+(cl-defun webx-chip-group (&key id (label "Filters") items active class)
+  "Render a horizontal row of filter chips for ITEMS.
+Each item plist accepts :label, :value (or :id), and optional :href,
+:count, :pressed, and :active.  ACTIVE matches an item's :value or :id
+when :pressed is omitted.  Returns nil when ITEMS is empty."
+  (when id (webx-view--identity id))
+  (when items
+    (let* ((classes (if class (concat "webx-chips " class) "webx-chips"))
+           (attrs (delq nil
+                        (list (when id (cons 'id id))
+                              (cons 'class classes)
+                              '(role . "group")
+                              (cons 'aria-label label)))))
+      `(div ,attrs
+            ,@(seq-map
+               (lambda (item)
+                 (let* ((val (or (plist-get item :value) (plist-get item :id)))
+                        (val-str (when (not (null val)) (format "%s" val)))
+                        (href (plist-get item :href))
+                        (count (plist-get item :count))
+                        (is-active
+                         (cond
+                          ((plist-member item :pressed) (plist-get item :pressed))
+                          ((plist-member item :active) (plist-get item :active))
+                          ((not (null active)) (equal (format "%s" active) val-str))))
+                        (el-attrs
+                         (delq nil
+                               (list '(class . "webx-chip")
+                                     (if href
+                                         (cons 'href href)
+                                       '(type . "button"))
+                                     (when val-str (cons 'data-value val-str))
+                                     (if href
+                                         (when is-active '(aria-current . "true"))
+                                       (cons 'aria-pressed
+                                             (if is-active "true" "false")))))))
+                   `(,(if href 'a 'button) ,el-attrs
+                     ,(plist-get item :label)
+                     ,@(when (not (null count))
+                         `((span ((class . "webx-chip-count"))
+                                 ,(format "%s" count)))))))
+               items)))))
+
+(cl-defun webx-empty-state (&key title message action class)
+  "Render a quiet status block for empty views or search results.
+TITLE and MESSAGE are plain text; ACTION accepts optional view nodes."
+  (let ((classes (if class (concat "webx-empty-state " class) "webx-empty-state")))
+    `(div ((class . ,classes) (role . "status"))
+          ,@(when title
+              `((p ((class . "webx-empty-state-title")) ,title)))
+          ,@(when message
+              `((p ((class . "webx-empty-state-message")) ,message)))
+          ,@(when action
+              `((div ((class . "webx-empty-state-action"))
+                     ,@(webx-view--children action)))))))
+
+(cl-defun webx-section-header (&key id title count (level 2) subtitle actions class)
+  "Render a semantic section heading with optional COUNT, SUBTITLE, and ACTIONS.
+LEVEL selects `h1' through `h6' (default 2)."
+  (when id (webx-view--identity id))
+  (unless (and (integerp level) (<= 1 level) (<= level 6))
+    (user-error "Section header level must be an integer between 1 and 6"))
+  (let ((tag (intern (format "h%d" level)))
+        (classes (if class (concat "webx-section-header " class) "webx-section-header")))
+    `(div ,(delq nil (list (when id (cons 'id id))
+                           (cons 'class classes)))
+          (div ((class . "webx-section-heading"))
+               (,tag ((class . "webx-section-title")) ,title)
+               ,@(when (not (null count))
+                   `((span ((class . "webx-badge webx-section-count"))
+                           ,(format "%s" count))))
+               ,@(when subtitle
+                   `((p ((class . "webx-section-subtitle")) ,subtitle))))
+          ,@(when actions
+              `((div ((class . "webx-section-actions"))
+                     ,@(webx-view--children actions)))))))
+
 (cl-defun webx-brand-header (&key (logo "w.") (wordmark "webx")
                                   (href "/") title controls)
   "Render a unified brand header bar with LOGO, WORDMARK, and CONTROLS.
@@ -550,6 +695,82 @@ readable without JavaScript; client controllers explicitly hide them."
      (border-inline-start . "3px solid var(--accent)"))
     (".webx-popup-menu-desc"
      (font-size . ".85rem") (color . "var(--fg-dim)") (font-weight . "400"))
+    (".webx-tab-bar"
+     (display . "flex") (align-items . "stretch") (gap . "4px")
+     (padding . "4px 8px") (background . "var(--bg-dim)")
+     (border-bottom . "1px solid var(--border)")
+     (min-width . "0") (max-width . "100%"))
+    (".webx-tab-bar--scroll"
+     (overflow-x . "auto") (overflow-y . "hidden")
+     (scroll-snap-type . "x proximity")
+     ("-webkit-overflow-scrolling" . "touch")
+     (scrollbar-width . "thin"))
+    (".webx-tab-bar--bottom"
+     (position . "sticky") (bottom . "0") (z-index . "20")
+     (border-bottom . "0") (border-top . "1px solid var(--border)")
+     (padding-bottom . "calc(4px + env(safe-area-inset-bottom))"))
+    (".webx-tab"
+     (flex . "0 0 auto") (display . "inline-flex") (align-items . "center")
+     (justify-content . "center") (gap . "6px")
+     (min-height . "var(--tap-min, 44px)") (min-width . "var(--tap-min, 44px)")
+     (padding . "0 12px") (scroll-snap-align . "start")
+     (border . "1px solid transparent")
+     (border-bottom . "2px solid transparent")
+     (border-radius . "var(--radius-control, 6px) var(--radius-control, 6px) 0 0")
+     (background . "transparent") (color . "var(--fg-main)")
+     (font-family . "var(--font-ui)") (font-size . "0.95rem")
+     (font-weight . "500") (white-space . "nowrap")
+     (text-decoration . "none") (cursor . "pointer"))
+    (".webx-tab:hover"
+     (background . "var(--bg-soft)") (color . "var(--fg-main)")
+     (text-decoration . "none"))
+    (".webx-tab:focus-visible"
+     (outline . "2px solid var(--accent)") (outline-offset . "-2px"))
+    (".webx-tab[aria-current=\"page\"],.webx-tab[aria-selected=\"true\"],.webx-tab--active"
+     (color . "var(--accent)") (border-bottom-color . "var(--accent)")
+     (background . "var(--bg-tint)") (font-weight . "600"))
+    (".webx-tab-count"
+     (font-size . "0.75rem") (font-weight . "600") (color . "var(--fg-muted)")
+     (background . "var(--bg-soft)") (border-radius . "999px")
+     (padding . "1px 6px") (line-height . "1.3"))
+    (".webx-chips"
+     (scroll-snap-type . "x proximity")
+     ("-webkit-overflow-scrolling" . "touch")
+     (scrollbar-width . "thin"))
+    (".webx-chip"
+     (flex . "0 0 auto") (gap . "6px") (scroll-snap-align . "start")
+     (text-decoration . "none"))
+    (".webx-chip[aria-current=\"true\"]"
+     (background . "var(--bg-tint)") (border-color . "var(--accent)")
+     (color . "var(--accent)") (font-weight . "600"))
+    (".webx-chip-count"
+     (font-size . "0.75rem") (color . "var(--fg-muted)"))
+    (".webx-empty-state"
+     (display . "flex") (flex-direction . "column") (align-items . "center")
+     (justify-content . "center") (gap . "8px") (text-align . "center")
+     (padding . "24px 16px") (border . "1px dashed var(--border)")
+     (border-radius . "var(--radius, 8px)") (background . "var(--bg-dim)")
+     (color . "var(--fg-muted)"))
+    (".webx-empty-state-title"
+     (margin . "0") (font-size . "1rem") (font-weight . "600")
+     (color . "var(--fg-main)"))
+    (".webx-empty-state-message"
+     (margin . "0") (font-size . "0.95rem") (max-width . "48ch"))
+    (".webx-empty-state-action" (margin-top . "4px"))
+    (".webx-section-header"
+     (display . "flex") (align-items . "center") (justify-content . "space-between")
+     (flex-wrap . "wrap") (gap . "8px") (margin . "0 0 8px 0"))
+    (".webx-section-heading"
+     (display . "flex") (align-items . "center") (flex-wrap . "wrap")
+     (gap . "8px") (min-width . "0"))
+    (".webx-section-title"
+     (margin . "0") (font-size . "1.05rem") (font-weight . "700")
+     (color . "var(--fg-main)"))
+    (".webx-section-subtitle"
+     (margin . "0") (flex-basis . "100%") (font-size . "0.875rem")
+     (color . "var(--fg-muted)"))
+    (".webx-section-actions"
+     (display . "flex") (align-items . "center") (gap . "6px"))
     ("@media (max-width: 767px),(hover:none) and (pointer:coarse)"
      (".webx-workspace-body" (flex-direction . "column"))
      (".webx-workspace-navigation,.webx-workspace-inspector" (flex . "auto"))

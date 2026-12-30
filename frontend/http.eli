@@ -38,4 +38,45 @@
                      :body (js-call globalThis.JSON :stringify payload)))))
       (fetchJson url opts)))
 
-  (export fetchJson postJson))
+  (defun readQueryParam (name search)
+    (let* ((g (js* "globalThis"))
+           (raw (if (js* "search != null")
+                  search
+                  (and (get g :location) (get (get g :location) :search)))))
+      (if (or (not raw) (= raw "") (= (js* "typeof URLSearchParams") "undefined"))
+        nil
+        (let* ((params (new globalThis.URLSearchParams raw))
+               (val (js-call params :get name)))
+          (if (js* "val != null") val nil)))))
+
+  (defun updateQueryParams (updates options)
+    (let* ((g (js* "globalThis"))
+           (opts (or options (js-object)))
+           (loc (or (get opts :location) (get g :location)))
+           (hist (or (get opts :history) (get g :history)))
+           (rawSearch (if (js* "opts.search != null")
+                        (get opts :search)
+                        (and loc (get loc :search))))
+           (pathname (or (and loc (get loc :pathname)) "/"))
+           (hash (or (and loc (get loc :hash)) ""))
+           (replace (if (js* "opts.replace != null") (get opts :replace) t)))
+      (if (= (js* "typeof URLSearchParams") "undefined")
+        (str pathname (or rawSearch "") hash)
+        (let ((params (new globalThis.URLSearchParams (or rawSearch ""))))
+          (when updates
+            (js-call (js-call globalThis.Object :keys updates) :forEach
+              (lambda (key)
+                (let ((val (get updates key)))
+                  (if (or (not (js* "val != null")) (= (str val) ""))
+                    (js-call params :delete key)
+                    (js-call params :set key (str val)))))))
+          (let* ((qs (js-call params :toString))
+                 (nextUrl (str pathname (if (= qs "") "" (str "?" qs)) hash)))
+            (when (and hist (= (js* "typeof hist.replaceState") "function"))
+              (if replace
+                (js-call hist :replaceState nil "" nextUrl)
+                (when (= (js* "typeof hist.pushState") "function")
+                  (js-call hist :pushState nil "" nextUrl))))
+            nextUrl)))))
+
+  (export fetchJson postJson readQueryParam updateQueryParams))

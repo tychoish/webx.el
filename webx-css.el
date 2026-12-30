@@ -70,6 +70,7 @@
      (red-warmer . "#9d1f1f")
      (green-warmer . "#006800")
      (yellow . "#8a5300")
+     (yellow-warmer . "#884900")
      (magenta . "#721045")
      (magenta-cooler . "#531ab6"))
     (modus-vivendi
@@ -87,6 +88,7 @@
      (red-warmer . "#ff7f86")
      (green-warmer . "#44bc44")
      (yellow . "#d0bc00")
+     (yellow-warmer . "#fec43f")
      (magenta . "#feacd0")
      (magenta-cooler . "#b6a0ff")))
   "Static fallback hex colors for core Modus palette tokens.")
@@ -164,7 +166,10 @@ begins with \"@\" (such as \"@media (prefers-color-scheme: dark)\")."
     ("--fg-button" . ,(webx-css-color 'bg-main theme))
     ("--danger" . ,(webx-css-color 'red-warmer theme))
     ("--success" . ,(webx-css-color 'green-warmer theme))
-    ("--warn" . ,(webx-css-color 'yellow theme))))
+    ("--warn" . ,(webx-css-color 'yellow theme))
+    ("--warning" . ,(webx-css-color
+                     (if (eq theme webx-css-dark-theme) 'yellow-warmer 'yellow)
+                     theme))))
 
 (defun webx-css-theme-rules (&optional light-theme dark-theme)
   "Return `:root' variable rules for LIGHT-THEME and DARK-THEME.

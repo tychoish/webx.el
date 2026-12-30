@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fetchJson, postJson } from "../../assets/dist/http.mjs";
+import {
+  fetchJson,
+  postJson,
+  readQueryParam,
+  updateQueryParams,
+} from "../../assets/dist/http.mjs";
 
 const origFetch = globalThis.fetch;
 
@@ -81,5 +86,44 @@ describe("webx.http", () => {
     expect(captured.options.headers["Content-Type"]).toBe("application/json");
     expect(captured.options.headers["X-Custom"]).toBe("1");
     expect(captured.options.body).toBe(JSON.stringify({ title: "Note" }));
+  });
+
+  test("readQueryParam reads params and tolerates missing search", () => {
+    expect(readQueryParam("view", "?view=dc&span=week")).toBe("dc");
+    expect(readQueryParam("missing", "?view=dc")).toBeNull();
+    expect(readQueryParam("view", "")).toBeNull();
+    expect(readQueryParam("view", null)).toBeNull();
+  });
+
+  test("updateQueryParams sets/deletes params and calls replaceState or pushState", () => {
+    const calls = [];
+    const history = {
+      replaceState(_s, _t, url) {
+        calls.push({ kind: "replace", url });
+      },
+      pushState(_s, _t, url) {
+        calls.push({ kind: "push", url });
+      },
+    };
+    const location = { pathname: "/agenda/", search: "?view=a&q=old", hash: "#top" };
+
+    const next = updateQueryParams(
+      { view: "dc", q: "", span: "week" },
+      { history, location },
+    );
+    expect(next).toBe("/agenda/?view=dc&span=week#top");
+    expect(calls).toEqual([{ kind: "replace", url: "/agenda/?view=dc&span=week#top" }]);
+
+    const pushed = updateQueryParams(
+      { view: "t", span: null },
+      { history, location: { pathname: "/agenda/", search: "?view=dc&span=week", hash: "" }, replace: false },
+    );
+    expect(pushed).toBe("/agenda/?view=t");
+    expect(calls[1]).toEqual({ kind: "push", url: "/agenda/?view=t" });
+
+    // Headless runtime without history still computes the next URL safely.
+    expect(
+      updateQueryParams({ view: "m" }, { location: { pathname: "/agenda/", search: "", hash: "" } }),
+    ).toBe("/agenda/?view=m");
   });
 });

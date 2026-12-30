@@ -180,5 +180,80 @@
     (should (string-search ".webx-display-popover" css))
     (should (string-search "webx-icon" (webx-dom-render (car (webx-control-content "◐" "Display")))))))
 
+(ert-deftest webx-view-tab-bar-link-and-button-modes ()
+  (let* ((links (webx-tab-bar
+                 :id "agenda-tabs"
+                 :label "Agenda views"
+                 :position 'bottom
+                 :items '((:id "a" :label "Agenda" :href "/agenda/v/a" :count 0 :active t)
+                          (:id "t" :label "TODO <all>" :href "/agenda/v/t" :count 3))))
+         (link-html (webx-dom-render links))
+         (buttons (webx-tab-bar
+                   :id "mode-tabs"
+                   :label "Modes"
+                   :items '((:id "list" :label "List" :active t)
+                            (:id "grid" :label "Grid"))))
+         (btn-html (webx-dom-render buttons)))
+    (should (eq 'nav (dom-tag links)))
+    (should (string-search "webx-tab-bar--bottom" (dom-attr links 'class)))
+    (should (string-search "webx-tab-bar--scroll" (dom-attr links 'class)))
+    (should (string-search "aria-current=\"page\"" link-html))
+    (should (string-search "TODO &lt;all&gt;" link-html))
+    (should (string-search ">0<" link-html))
+    (should (string-search "data-webx-tab=\"a\"" link-html))
+    (should (eq 'div (dom-tag buttons)))
+    (should (equal (dom-attr buttons 'role) "tablist"))
+    (should (string-search "role=\"tab\"" btn-html))
+    (should (string-search "aria-selected=\"true\"" btn-html))
+    (should (string-search "aria-selected=\"false\"" btn-html)))
+  (should-not (webx-tab-bar :id "empty" :items nil))
+  (should-error (webx-tab-bar :id "bad" :position 'left :items '((:id "a" :label "A")))
+                :type 'user-error))
+
+(ert-deftest webx-view-chip-group-empty-state-and-section-header ()
+  (let* ((chips (webx-chip-group
+                 :id "filters"
+                 :label "Status"
+                 :active "open"
+                 :items '((:value "all" :label "All" :count 10)
+                          (:value "open" :label "Open")
+                          (:value "done" :label "Done" :href "/?state=done" :active t))))
+         (chips-html (webx-dom-render chips))
+         (empty (webx-empty-state
+                 :title "Nothing here"
+                 :message "Try another <filter>."
+                 :action '(a ((href . "/")) "Reset")))
+         (empty-html (webx-dom-render empty))
+         (hdr (webx-section-header
+               :id "sec-today"
+               :title "Today"
+               :count 0
+               :level 3
+               :subtitle "Scheduled items"
+               :actions '(a ((href . "/?date=next")) "Next")))
+         (hdr-html (webx-dom-render hdr))
+         (css (webx-css-render (webx-view-stylesheet)))
+         (base-css (webx-css-render (webx-css-base-stylesheet))))
+    (should (string-search "aria-pressed=\"true\"" chips-html))
+    (should (string-search "aria-current=\"true\"" chips-html))
+    (should (string-search "data-value=\"all\"" chips-html))
+    (should (string-search ">10<" chips-html))
+    (should-not (webx-chip-group :items nil))
+    (should (string-search "role=\"status\"" empty-html))
+    (should (string-search "Nothing here" empty-html))
+    (should (string-search "Try another &lt;filter&gt;." empty-html))
+    (should (string-search "Reset" empty-html))
+    (should (string-search "<h3" hdr-html))
+    (should (string-search ">0<" hdr-html))
+    (should (string-search "Scheduled items" hdr-html))
+    (should (string-search "Next" hdr-html))
+    (should-error (webx-section-header :title "Bad" :level 7) :type 'user-error)
+    (should (string-search "--warning:" base-css))
+    (should (string-search ".webx-tab-bar" css))
+    (should (string-search ".webx-tab-bar--bottom" css))
+    (should (string-search "safe-area-inset-bottom" css))
+    (should (string-search ".webx-empty-state" css))
+    (should (string-search ".webx-section-header" css))))
+
 (provide 'test-webx-view)
 ;;; test-webx-view.el ends here
