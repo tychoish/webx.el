@@ -147,7 +147,7 @@ GPL-3.0-or-later. See =LICENSE= for details.
 
 Read [[file:docs/interface-standards.org][interface standards]] for component contracts, text-browser behavior,
 Modus tokens, HTTP resources and embedded delivery. Shared agent guidance lives
-in =~/garen/robots/skills/webx-ui/SKILL.md=.
+in =~/garen/robots/skills/webx/SKILL.md=.
 
 =webx-dom-search= builds a labeled GET form; =webx-dom-results= builds linked
 results or an empty message. =webx-resource-routes= creates ordinary collection
