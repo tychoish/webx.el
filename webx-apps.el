@@ -28,6 +28,7 @@
 (require 'webx)
 (require 'webx-css)
 (require 'webx-dom)
+(require 'webx-openapi)
 (require 'webx-server)
 (require 'webx-tailnet)
 (require 'webx-view)
@@ -51,7 +52,16 @@
   (enabled-predicate nil :documentation "Optional zero-arg predicate for automatic startup.")
   (on-start nil :documentation "Optional callback (HUB) invoked when the app starts.")
   (on-stop nil :documentation "Optional zero-arg callback invoked when the app stops.")
-  (started-p nil :documentation "Non-nil while the app's `:on-start' lifecycle is active."))
+  (started-p nil :documentation "Non-nil while the app's `:on-start' lifecycle is active.")
+  (openapi nil :documentation "Optional plist configuring per-app/aggregate OpenAPI export."))
+
+(defcustom webx-apps-openapi-enabled-p t
+  "When non-nil, expose `/openapi.json' and `/openapi.yaml' on the server.
+Also aliased at `/_webx/openapi.json' and `/_webx/openapi.yaml'.  Only
+enabled apps explicitly opted in via `:aggregate t' or `:visibility
+public' are included."
+  :type 'boolean
+  :group 'webx)
 
 (defcustom webx-service-modules nil
   "List of webx application modules to require via `webx-apps-load-all'.
@@ -62,8 +72,18 @@ External packages register themselves with `webx-apps-register' when loaded."
 (defvar webx-apps-registry (make-hash-table :test #'eq)
   "Hash table mapping app name symbols to `webx-app' structs.")
 
+(defvar webx-apps--generation 0
+  "Monotonic counter incremented on app registry and lifecycle changes.")
+
+(defun webx-apps-generation ()
+  "Return the current app registry/lifecycle generation integer."
+  webx-apps--generation)
+
 (defvar webx-apps--server nil
   "Active shared `webx-server' instance managed by `webx-apps'.")
+
+(defvar webx-apps--openapi-options nil
+  "Effective options plist for `/_webx/openapi.json', or nil when disabled.")
 
 (defun webx-apps--normalize-prefix (prefix)
   "Normalize mount PREFIX and reject reserved values."
@@ -88,7 +108,7 @@ External packages register themselves with `webx-apps-register' when loaded."
 (cl-defun webx-apps-register (name &key title prefix description routes
                                    ws-topics ws-handler stylesheet
                                    static-dir (enabled-p t)
-                                   enabled-predicate on-start on-stop)
+                                   enabled-predicate on-start on-stop openapi)
   "Register application NAME in `webx-apps-registry' and return it.
 PREFIX defaults to \"/NAME\".  Rejects reserved prefixes and
 prefixes already owned by another app with `user-error'.
@@ -97,13 +117,15 @@ and calling this function never starts the shared server or runs
 ON-START.
 
 TITLE, DESCRIPTION, ROUTES, WS-TOPICS, WS-HANDLER, STYLESHEET,
-STATIC-DIR, ENABLED-P, ENABLED-PREDICATE, ON-START, and ON-STOP
-configure the `webx-app' descriptor."
+STATIC-DIR, ENABLED-P, ENABLED-PREDICATE, ON-START, ON-STOP, and
+OPENAPI configure the `webx-app' descriptor."
   (let* ((norm-prefix (webx-apps--normalize-prefix
                        (or prefix (format "/%s" name))))
          (owner (webx-apps--prefix-owner norm-prefix)))
     (when (and owner (not (eq owner name)))
       (user-error "Prefix %s is already registered by %s" norm-prefix owner))
+    (when (and openapi (not (and (listp openapi) (cl-evenp (length openapi)))))
+      (user-error "App :openapi option must be a plist: %S" openapi))
     (let* ((existing (map-elt webx-apps-registry name))
            (app (webx-app--create
                  :name name
@@ -119,8 +141,10 @@ configure the `webx-app' descriptor."
                  :enabled-predicate enabled-predicate
                  :on-start on-start
                  :on-stop on-stop
+                 :openapi openapi
                  :started-p (and existing (webx-app-started-p existing)))))
       (setf (map-elt webx-apps-registry name) app)
+      (cl-incf webx-apps--generation)
       app)))
 
 (defun webx-apps--run-on-start (app hub &optional force)
@@ -169,7 +193,8 @@ When FORCE is nil, skip disabled apps or apps whose
   "Stop APP if active and remove app NAME from `webx-apps-registry'."
   (when-let* ((app (map-elt webx-apps-registry name)))
     (webx-apps--run-on-stop app))
-  (map-delete webx-apps-registry name))
+  (map-delete webx-apps-registry name)
+  (cl-incf webx-apps--generation))
 
 (defun webx-apps-get (name)
   "Return the `webx-app' registered under symbol NAME, or nil."
@@ -266,6 +291,57 @@ Requires an exact prefix match or a `/' segment boundary so
                        (p ((class . "webx-header-subtitle")) "Registered Emacs web applications"))
       :body `(section ((class . "webx-grid")) ,@cards)))))
 
+(defun webx-apps--openapi-base-url (opts)
+  "Return configured server URL from OPTS or tailnet public URL.
+Never inspects the incoming request's `Host' header."
+  (or (plist-get opts :server-url)
+      (when webx-apps--server
+        (string-remove-suffix
+         "/" (webx-tailnet-public-url (webx-server-port webx-apps--server))))))
+
+(defun webx-apps--app-openapi-routes (app)
+  "Return opt-in OpenAPI JSON and YAML routes for APP, or nil."
+  (when-let* ((oa (webx-app-openapi app))
+              ((or (plist-get oa :enabled)
+                   (and (plist-get oa :path)
+                        (not (plist-member oa :enabled))))))
+    (let* ((spec-path (or (plist-get oa :path) "/openapi.json"))
+           (yaml-path (webx-openapi--sibling-yaml-path spec-path))
+           (opts (copy-sequence oa))
+           (base-url (webx-apps--openapi-base-url opts)))
+      (unless (or (plist-get opts :servers) (plist-get opts :server-url) (null base-url))
+        (setq opts (plist-put opts :server-url base-url)))
+      (delq nil
+            (list (apply #'webx-openapi-route spec-path app opts)
+                  (when yaml-path
+                    (apply #'webx-openapi-route yaml-path app opts)))))))
+
+(defun webx-apps-attach-openapi (name-or-app &optional path &rest options)
+  "Attach OpenAPI JSON (and sibling YAML) route(s) to NAME-OR-APP at PATH.
+PATH defaults to \"/openapi.json\".  Skips adding if a route already
+matches PATH.  Bumps `webx-apps--generation' and returns the app."
+  (let* ((app (or (webx-apps--resolve name-or-app)
+                  (user-error "Unknown webx app: %S" name-or-app)))
+         (spec-path (or path "/openapi.json"))
+         (yaml-path (webx-openapi--sibling-yaml-path spec-path))
+         (routes (copy-sequence (webx-app-routes app)))
+         (has-path (lambda (p)
+                     (seq-some (lambda (r) (string= (webx-route-pattern r) p))
+                               routes)))
+         (changed nil))
+    (unless (funcall has-path spec-path)
+      (setq routes (append routes (list (apply #'webx-openapi-route
+                                               spec-path app options))))
+      (setq changed t))
+    (when (and yaml-path (not (funcall has-path yaml-path)))
+      (setq routes (append routes (list (apply #'webx-openapi-route
+                                               yaml-path app options))))
+      (setq changed t))
+    (when changed
+      (setf (webx-app-routes app) routes)
+      (cl-incf webx-apps--generation))
+    app))
+
 (defun webx-apps--dispatch-app (app rel-path request)
   "Dispatch REQUEST with stripped REL-PATH to matched APP."
   ;; Invariant: `webx-request-copy' is shallow, so `sub-req' shares
@@ -281,14 +357,40 @@ Requires an exact prefix match or a `/' segment boundary so
           (setf (webx-request-params sub-req)
                 (list (cons "path" (string-remove-prefix "/static/" rel-path))))
           (funcall (webx-static-handler (webx-app-static-dir app)) sub-req))
-      (webx-dispatch (webx-app-routes app) sub-req))))
+      (let* ((oa-routes (webx-apps--app-openapi-routes app))
+             (routes (if oa-routes
+                         (append oa-routes (webx-app-routes app))
+                       (webx-app-routes app))))
+        (webx-dispatch routes sub-req)))))
+
+(defun webx-apps--dispatch-aggregate-openapi (request)
+  "Serve aggregate OpenAPI JSON or YAML for REQUEST."
+  (let* ((opts (if (listp webx-apps--openapi-options)
+                   (copy-sequence webx-apps--openapi-options)
+                 nil))
+         (base-url (webx-apps--openapi-base-url opts)))
+    (unless (or (plist-get opts :servers) (plist-get opts :server-url) (null base-url))
+      (setq opts (plist-put opts :server-url base-url)))
+    (unless (plist-get opts :title)
+      (setq opts (plist-put opts :title "webx apps API")))
+    (unless (plist-member opts :format)
+      (setq opts (plist-put opts :format 'auto)))
+    (funcall (apply #'webx-openapi-handler 'apps opts) request)))
+
+(defun webx-apps--openapi-path-p (path)
+  "Return non-nil when PATH matches a root or `/_webx' OpenAPI spec URL."
+  (member path '("/openapi.json" "/openapi.yaml"
+                 "/_webx/openapi.json" "/_webx/openapi.yaml")))
 
 (defun webx-apps--dispatch (request)
-  "Route REQUEST to `/', `/_webx/assets/*', or a registered app."
+  "Route REQUEST to `/', `/openapi.{json,yaml}', `/_webx/*', or an app."
   (let ((path (webx-request-path request)))
     (cond
      ((or (string= path "/") (string= path "/index.html"))
       (webx-html (webx-apps-launcher-html)))
+     ((and (webx-apps--openapi-path-p path)
+           (or webx-apps--openapi-options webx-apps-openapi-enabled-p))
+      (webx-apps--dispatch-aggregate-openapi request))
      ((string-prefix-p "/_webx/assets/" path)
       (let ((asset-req (webx-request-copy request)))
         (setf (webx-request-params asset-req)
@@ -325,11 +427,15 @@ failing modules via `display-warning' instead of silently ignoring them."
   (mapcar #'webx-app-name (webx-apps-list)))
 
 ;;;###autoload
-(cl-defun webx-apps-start (&key host port mode allowed-origins (ws-path "/ws"))
+(cl-defun webx-apps-start (&key host port mode allowed-origins (ws-path "/ws")
+                                (openapi nil openapi-p))
   "Start the shared `webx-apps' server and active registered apps.
 HOST defaults to `(webx-tailnet-bind-host MODE)'.  PORT defaults
 to `webx-port' (pass 0 for an ephemeral port).  ALLOWED-ORIGINS
-and WS-PATH configure CSRF and WebSocket upgrades."
+and WS-PATH configure CSRF and WebSocket upgrades.  OPENAPI controls
+aggregate `/openapi.json' and `/openapi.yaml' (defaults to
+`webx-apps-openapi-enabled-p', pass nil to disable or a plist to
+configure)."
   (when webx-apps--server
     (webx-apps-stop))
   (let* ((bind-host (or host (webx-tailnet-bind-host mode)))
@@ -346,8 +452,15 @@ and WS-PATH configure CSRF and WebSocket upgrades."
                   :middleware (list mw)
                   :ws-hub hub
                   :ws-path ws-path
-                  :ws-auth-fn ws-auth)))
+                  :ws-auth-fn ws-auth))
+         (eff-openapi (if openapi-p openapi webx-apps-openapi-enabled-p)))
     (setq webx-apps--server server)
+    (setq webx-apps--openapi-options
+          (cond ((null eff-openapi) nil)
+                ((eq eff-openapi t) '(:enabled t))
+                ((and (listp eff-openapi) (cl-evenp (length eff-openapi)))
+                 eff-openapi)
+                (t (user-error "webx-apps-start :openapi must be nil, t, or a plist"))))
     (dolist (app (webx-apps-list))
       (webx-apps--run-on-start app hub))
     server))
@@ -388,6 +501,7 @@ and WS-PATH configure CSRF and WebSocket upgrades."
   (let ((app (or (webx-apps--resolve name-or-app)
                  (user-error "Unknown webx app: %S" name-or-app))))
     (setf (webx-app-enabled-p app) t)
+    (cl-incf webx-apps--generation)
     (unless webx-apps--server
       (webx-apps-start))
     (webx-apps--run-on-start app (webx-apps-ws-hub) t)
@@ -405,6 +519,7 @@ and WS-PATH configure CSRF and WebSocket upgrades."
   (let ((app (or (webx-apps--resolve name-or-app)
                  (user-error "Unknown webx app: %S" name-or-app))))
     (webx-apps--run-on-stop app)
+    (cl-incf webx-apps--generation)
     app))
 
 (defun webx-apps-ws-hub ()
@@ -427,7 +542,8 @@ the shared server is not running."
     (webx-apps--run-on-stop app))
   (when webx-apps--server
     (webx-server-stop webx-apps--server)
-    (setq webx-apps--server nil)))
+    (setq webx-apps--server nil)
+    (setq webx-apps--openapi-options nil)))
 
 (defun webx-apps-url (&optional app-name)
   "Return the URL for the shared server or registered APP-NAME."

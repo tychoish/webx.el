@@ -89,9 +89,12 @@ in your browser.
 | File              | Purpose                                                       |
 |-------------------+---------------------------------------------------------------|
 | =webx.el=         | Request/response structs, route matching, =webx-defroute/widget= |
+| =webx-schema.el=  | JSON Schema 2020-12 subset normalization, local =$ref=s, validation |
+| =webx-http.el=    | Authoritative HTTP operation descriptors, codecs, contract checks |
+| =webx-openapi.el= | Data-only OpenAPI 3.1.2 JSON renderer, cache, ETag/304 handler |
 | =webx-css.el=     | CSS-as-sexp renderer, Modus palettes, mobile base rules       |
 | =webx-dom.el=     | HTML5 page shell and mobile UI widget builders                |
-| =webx-view.el=    | Semantic workspace, command menu, metadata, breadcrumbs, prose |
+| =webx-view.el=    | Semantic page, section, collection, form, workspace, prose views |
 | =webx-server.el=  | =web-server.el= wrapper, POST buffering, static files, WS hub |
 | =webx-tailnet.el= | Optional =tailscale.el= integration, CIDR & CSRF middleware   |
 | =webx-shell.el=   | Multiplexed WebSocket REPL/shell session protocol             |
@@ -201,5 +204,24 @@ provide interaction controllers and structured presentation; each has explicit
 adapters and disposable listeners. See [[file:docs/interface-standards.org::#semantic-components][component contracts]] and
 [[file:docs/client-components.org][client component examples]] for configuration. Server-rendered native navigation remains the
 baseline. Imported note parsing, authorization, identity and formatting remain
-application responsibilities. Schema-bound forms/OpenAPI generation are
-separate planned work.
+application responsibilities.
+
+* HTTP contracts and OpenAPI 3.1.2 export
+:PROPERTIES:
+:CUSTOM_ID: openapi-export
+:END:
+
+- =webx-schema.el= normalizes and validates a bounded JSON Schema 2020-12
+  subset (=pattern=, =patternProperties=, and remote =$ref=s are rejected;
+  =format= is annotation-only).
+- =webx-http.el= defines =webx-http-operation= descriptors for dispatch,
+  JSON/form-urlencoded request codecs, 400/403/415/500 error envelopes, and
+  response contract validation.
+- =webx-openapi.el= serves and exports data-only, deterministic OpenAPI 3.1.2
+  in JSON and YAML (defaults to strict mode; HTML-only and asset routes are
+  automatically excluded), with generation-keyed caching, =ETag= /
+  =If-None-Match= =304= support, and =webx-openapi-attach= to attach
+  =/openapi.json= and =/openapi.yaml= to an app or route list.  The shared
+  server exposes =/openapi.json= and =/openapi.yaml= (aliased under
+  =/_webx/openapi.{json,yaml}=) by default for enabled apps opting into
+  =:aggregate t= or =:visibility 'public=.  No HTML/JS viewer UI is bundled.

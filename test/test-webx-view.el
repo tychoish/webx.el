@@ -265,5 +265,80 @@
       (should (string-search "Show details" menu-html))
       (should (string-search "webx-display-toggle" menu-html)))))
 
+(ert-deftest test-webx-view-semantic-authoring-and-forms ()
+  "Cover webx-page, section, collection, yaml metadata, trusted-html, and forms."
+  (let* ((search-op (webx-http-operation-create
+                     :id 'notes-search :method 'GET :path "/notes"))
+         (show-op (webx-http-operation-create
+                   :id 'notes-show :method 'GET :path "/notes/:id"))
+         (del-op (webx-http-operation-create
+                  :id 'notes-delete :method 'DELETE :path "/notes/:id"))
+         (notes '((:id "1" :title "Alpha" :seq "1a" :desc "First")
+                  (:id "2" :title "Beta" :seq "1b" :desc "Second")))
+         (page (webx-page
+                :title "Notes"
+                :children
+                (list
+                 (webx-form
+                  :key 'note-search
+                  :operation search-op
+                  :role "search"
+                  :field-errors '((q . "Too short"))
+                  :children
+                  (list
+                   (webx-field 'q :label "Find notes" :type 'search
+                               :value "a<b" :description "Literal match")
+                   nil
+                   (webx-action "Search" :submit t)))
+                 (webx-section
+                  :id "results"
+                  :title "Results"
+                  :identifier "1"
+                  :children
+                  (list
+                   (webx-collection
+                    :items notes
+                    :key (lambda (n) (plist-get n :id))
+                    :title (lambda (n) (plist-get n :title))
+                    :identifier (lambda (n) (plist-get n :seq))
+                    :description (lambda (n) (plist-get n :desc))
+                    :operation show-op
+                    :params (lambda (n) (list :id (plist-get n :id))))))
+                 (webx-metadata '(("id" . "1") ("draft" . :false) ("count" . 0))
+                                :presentation 'yaml :summary "Front matter")
+                 (webx-prose (webx-trusted-html "<p><em>Imported</em> prose</p>"
+                                                :origin "org-export")))))
+         (html (webx-dom-render page)))
+    (should (string-search "id=\"note-search\"" html))
+    (should (string-search "action=\"/notes\"" html))
+    (should (string-search "method=\"get\"" html))
+    (should (string-search "for=\"note-search-q\"" html))
+    (should (string-search "id=\"note-search-q\"" html))
+    (should (string-search "value=\"a&lt;b\"" html))
+    (should (string-search "aria-invalid=\"true\"" html))
+    (should (string-search "Too short" html))
+    (should (string-search "href=\"/notes/1\"" html))
+    (should (string-search "webx-metadata--yaml" html))
+    (should (string-search "draft: false" html))
+    (should (string-search "count: 0" html))
+    (should (string-search "<em>Imported</em> prose" html))
+    (should (string-search "data-webx-origin=\"org-export\"" html))
+    ;; Reject untagged raw DOM passed as prose.
+    (should-error (webx-prose '(p nil "nope")) :type 'user-error)
+    ;; Reject duplicate field names in one form.
+    (should-error
+     (webx-form :key 'dup :children (list (webx-field 'q) (webx-field 'q)))
+     :type 'user-error)
+    ;; Reject duplicate form keys in one page.
+    (should-error
+     (webx-page :title "Dup"
+                :children (list (webx-form :key 'same)
+                                (webx-form :key 'same)))
+     :type 'user-error)
+    ;; Reject browser-incompatible operation method on form.
+    (should-error (webx-form :key 'del :operation del-op) :type 'user-error)
+    ;; Standalone field without form or :form-key errors when rendered.
+    (should-error (webx-view--render-field (webx-field 'q) nil nil) :type 'user-error)))
+
 (provide 'test-webx-view)
 ;;; test-webx-view.el ends here

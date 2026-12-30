@@ -43,14 +43,21 @@ pure functions and explicit properties preserve that option.
 :CUSTOM_ID: semantic-components
 :END:
 
-Require =webx-view= for =webx-workspace=, =webx-command-menu=,
-=webx-metadata=, =webx-breadcrumbs= and =webx-prose=. These pure functions
-own markup, accessibility relationships and component-scoped identities.
-They do not fetch records, infer APIs, parse note formats or select a
-product's font. Include =(webx-view-stylesheet)= in the page's =:styles=.
-Use a unique =:id= for each workspace/menu. Empty metadata and breadcrumbs
-produce no chrome. Strings are escaped; =webx-prose= accepts plain text,
-never unsanitized imported HTML. Importers own that explicit trust boundary.
+Require =webx-view= for high-level semantic authoring functions with plain
+=webx-*= names: =webx-page=, =webx-section=, =webx-collection=, =webx-link=,
+=webx-action=, =webx-form=, =webx-field=, =webx-workspace=,
+=webx-command-menu=, =webx-metadata= (including =:presentation 'yaml=),
+=webx-breadcrumbs=, =webx-prose=, and the explicit =webx-trusted-html= trust
+boundary for pre-sanitized imported HTML.  These pure functions own markup,
+accessibility relationships and component-scoped identities.  They do not fetch
+records, infer APIs, parse note formats or select a product's font.  =webx-page=
+automatically includes =(webx-view-stylesheet)= and validates unique form keys.
+=webx-form= binds to =webx-http-operation= descriptors via =:operation=, deriving
+URL, method and enctype and rejecting browser-incompatible methods
+(=PUT=/=PATCH=/=DELETE=).  Use a unique =:id= for each workspace/menu and an
+explicit =:key= for each form.  Empty metadata and breadcrumbs produce no
+chrome.  Strings are escaped; =webx-prose= accepts plain text or an explicit
+=webx-trusted-html= value, never raw DOM or untagged HTML strings.
 
 Shared Eliscript controllers are served from =/_webx/assets/=. A
 =createWorkspace= factory owns pane defaults, persisted choices and listener
@@ -101,10 +108,25 @@ callback is required for writes and runs before storage callbacks; it must check
 identity, resource permissions and CSRF. Listing callbacks own stable ordering,
 filtering and bounded pagination. Mount generated routes through =webx-apps=.
 
-Dynamic OpenAPI generation is deferred as the original stretch goal: handlers
-currently have no request/response schemas, so generated specifications would
-misrepresent their contracts. React compilation is likewise an optional future
-backend; existing Eliscript modules remain the supported enhancement path.
+=webx-schema.el= defines an explicit JSON Schema 2020-12 assertion subset
+(excluding =pattern=, =patternProperties=, and remote =$ref=s; =format= is
+annotation-only) with configurable depth, node, and error bounds.
+=webx-http.el= compiles authoritative =webx-http-operation= descriptors that
+drive request decoding (JSON and form-urlencoded parity, repeated query keys),
+400/403/415/500 effective error envelopes, and response contract validation.
+
+=webx-openapi.el= generates deterministic, data-only OpenAPI 3.1.2 JSON and YAML
+documents from =webx-http-operation= descriptors and =:openapi= route metadata
+(=webx-openapi-document=, =webx-openapi-json=, =webx-openapi-yaml=,
+=webx-openapi-handler=, =webx-openapi-route=, =webx-openapi-attach=,
+=webx-openapi-export=).  It defaults to =:mode 'strict= (non-excluded API routes
+must declare annotations) and automatically excludes asset and HTML-only routes.
+The shared server exposes aggregate =/openapi.json= and =/openapi.yaml=
+(aliased under =/_webx/=) by default, including only enabled apps opting into
+=:aggregate t= or =:visibility 'public=.  Responses are cached by registry
+generation and format with =ETag= / weak =If-None-Match= =304= support.  No
+HTML/JS/CSS API viewer UI is bundled.  React compilation remains an optional
+future backend; existing Eliscript modules remain the supported enhancement path.
 
 * Static and embedded delivery
 :PROPERTIES:

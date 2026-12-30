@@ -274,5 +274,64 @@
         (delete-process proc))
       (webx-server-stop server))))
 
+(ert-deftest test-webx-server-204-304-head-and-once-async ()
+  "Suppress Content-Length/body on 204/304, omit HEAD body, finish async once."
+  (let* ((async-calls 0)
+         (server
+          (webx-server-start
+           :port 0
+           :routes
+           (list
+            (webx-route 'GET "/empty"
+                        (lambda (_req) (webx-response-create :status 204 :body "ignored")))
+            (webx-route 'GET "/not-mod"
+                        (lambda (_req)
+                          (webx-response-create
+                           :status 304
+                           :headers '(("ETag" . "\"abc\""))
+                           :body "ignored")))
+            (webx-route 'GET "/doc"
+                        (lambda (_req) (webx-text "hello-world")))
+            (webx-route 'HEAD "/doc"
+                        (lambda (_req)
+                          (webx-text "head-custom"
+                                     :headers '(("X-Head-Route" . "explicit")))))
+            (webx-route 'GET "/get-only"
+                        (lambda (_req) (webx-text "12345")))
+            (webx-route 'GET "/once"
+                        (lambda (req)
+                          (run-at-time 0.02 nil
+                                       (lambda ()
+                                         (cl-incf async-calls)
+                                         (webx-respond req (webx-text "first"))
+                                         (webx-respond req (webx-text "second"))))
+                          :async))))))
+    (unwind-protect
+        (let* ((port (webx-server-port server))
+               (r204 (test-webx--http-request port "GET" "/empty"))
+               (r304 (test-webx--http-request port "GET" "/not-mod"))
+               (rhead-exp (test-webx--http-request port "HEAD" "/doc"))
+               (rhead-fb (test-webx--http-request port "HEAD" "/get-only"))
+               (ronce (test-webx--http-request port "GET" "/once")))
+          (should (string-match-p "HTTP/1.1 204 " r204))
+          (should-not (string-match-p "Content-Length:" r204))
+          (should-not (string-match-p "ignored" r204))
+          (should (string-match-p "HTTP/1.1 304 " r304))
+          (should-not (string-match-p "Content-Length:" r304))
+          (should (string-match-p "ETag: \"abc\"" r304))
+          (should-not (string-match-p "ignored" r304))
+          (should (string-match-p "HTTP/1.1 200 " rhead-exp))
+          (should (string-match-p "X-Head-Route: explicit" rhead-exp))
+          (should (string-match-p "Content-Length: 11" rhead-exp))
+          (should-not (string-match-p "head-custom" rhead-exp))
+          (should (string-match-p "HTTP/1.1 200 " rhead-fb))
+          (should (string-match-p "Content-Length: 5" rhead-fb))
+          (should-not (string-match-p "12345" rhead-fb))
+          (should (string-match-p "HTTP/1.1 200 " ronce))
+          (should (string-match-p "first" ronce))
+          (should-not (string-match-p "second" ronce))
+          (should (= 1 async-calls)))
+      (webx-server-stop server))))
+
 (provide 'test-webx-server)
 ;;; test-webx-server.el ends here

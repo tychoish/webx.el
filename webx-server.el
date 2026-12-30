@@ -450,33 +450,62 @@ with `:opcode', `:payload', and `:rest'."
           (encode-coding-string raw 'utf-8)
         raw))))
 
-(defun webx-server-send-response (proc response)
-  "Write `webx-response' RESPONSE to network process PROC."
+(defun webx-server-send-response (proc response &optional method)
+  "Write `webx-response' RESPONSE to network process PROC.
+Suppresses `Content-Length' and body bytes for 204/304 responses.
+For `HEAD' requests, preserves `Content-Length' while omitting body bytes."
   (when (and (processp proc) (process-live-p proc))
     (let* ((status (webx-response-status response))
+           (no-content (memq status '(204 304)))
+           (head-only (eq method 'HEAD))
            (headers (webx-response-headers response))
            (file (webx-response-file response))
-           (body (webx-server--response-bytes response))
+           (body (if no-content "" (webx-server--response-bytes response)))
            (final-headers
             (append headers
-                    (when (and file (not (assoc "Content-Type" headers)))
+                    (when (and file (not no-content)
+                               (not (assoc "Content-Type" headers)))
                       (list (cons "Content-Type" (webx-server--mime-for-path file))))
-                    (list (cons "Content-Length" (number-to-string (string-bytes body)))
-                          (cons "Connection" "close")))))
+                    (unless no-content
+                      (list (cons "Content-Length"
+                                  (number-to-string (string-bytes body)))))
+                    (list (cons "Connection" "close")))))
       (apply #'ws-response-header proc status final-headers)
-      (unless (string-empty-p body)
+      (unless (or no-content head-only (string-empty-p body))
         (process-send-string proc body)))))
 
-(defun webx-server--async-respond (server ws-req request response &optional err-msg)
+(defun webx-server--async-respond (server ws-req request response &optional err-msg completed)
   "Deliver async RESPONSE for WS-REQ and REQUEST on SERVER and close.
-Optional ERR-MSG is forwarded to request telemetry."
-  (let ((proc (webx-request-process request))
-        (norm (webx-response-normalize response)))
-    (ignore-errors (webx-server-send-response proc norm))
-    (webx-server--finish-telemetry request norm err-msg)
-    (webx-server--remove-ws-request server ws-req)
-    (when (and (processp proc) (process-live-p proc))
-      (delete-process proc))))
+Optional ERR-MSG is forwarded to request telemetry.  COMPLETED is a
+single-element list used to enforce exactly-once completion."
+  (cl-block nil
+    (when completed
+      (if (car completed)
+          (progn
+            (message "webx: ignoring duplicate async completion for %s"
+                     (or (plist-get (webx-request-state request) :request-id) "unknown"))
+            (cl-return nil))
+        (setcar completed t)))
+    (let ((proc (webx-request-process request))
+          (norm (webx-response-normalize response)))
+      (when (and (processp proc) (process-live-p proc))
+        (ignore-errors
+          (webx-server-send-response proc norm (webx-request-method request))))
+      (webx-server--finish-telemetry request norm err-msg)
+      (webx-server--remove-ws-request server ws-req)
+      (when (and (processp proc) (process-live-p proc))
+        (delete-process proc)))))
+
+(defun webx-server--async-sentinel (proc _event)
+  "Clean up pending async request state when PROC disconnects early."
+  (when-let* ((state (plist-get (process-plist proc) :webx-async-state))
+              ((memq (process-status proc) '(closed exit signal failed))))
+    (let ((completed (plist-get state :completed)))
+      (unless (car completed)
+        (setcar completed t)
+        (webx-server--remove-ws-request (plist-get state :server)
+                                        (plist-get state :ws-req))))
+    (set-process-plist proc (plist-put (process-plist proc) :webx-async-state nil))))
 
 (defun webx-server--convert-request (ws-req)
   "Convert `web-server' request object WS-REQ into a `webx-request'."
@@ -555,8 +584,10 @@ Optional ERR-MSG is forwarded to request telemetry."
       (let* ((base-handler (or (webx-server-handler server)
                                (lambda (req)
                                  (webx-dispatch (webx-server-routes server) req))))
+             (completed (list nil))
              (respond-fn (lambda (req resp)
-                           (webx-server--async-respond server ws-req req resp)))
+                           (webx-server--async-respond
+                            server ws-req req resp nil completed)))
              (req-id (webx-server--generate-request-id))
              (webx-respond-function respond-fn)
              (err-msg nil))
@@ -576,10 +607,16 @@ Optional ERR-MSG is forwarded to request telemetry."
               (progn
                 (set-process-plist
                  proc
-                 (plist-put (process-plist proc) :webx-async-server server))
+                 (thread-first (process-plist proc)
+                   (plist-put :webx-async-server server)
+                   (plist-put :webx-async-state
+                              (list :server server
+                                    :ws-req ws-req
+                                    :completed completed))))
+                (set-process-sentinel proc #'webx-server--async-sentinel)
                 :keep-alive)
             (condition-case err
-                (webx-server-send-response proc result)
+                (webx-server-send-response proc result (webx-request-method request))
               (error (setq err-msg (error-message-string err))))
             (webx-server--finish-telemetry request result err-msg)
             nil))))))

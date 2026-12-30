@@ -317,5 +317,105 @@
           (should-not (webx-app-started-p (webx-apps-get 'a))))
       (webx-apps-stop))))
 
+(defun test-webx-apps--http-get-headers (port path &optional headers)
+  "Perform a raw HTTP GET for PATH with optional HEADERS on 127.0.0.1:PORT."
+  (let* ((buf "")
+         (done nil)
+         (proc (make-network-process
+                :name "test-webx-apps-http-hdr"
+                :host "127.0.0.1"
+                :service port
+                :coding 'binary
+                :filter (lambda (_p s)
+                          (setq buf (concat buf (encode-coding-string s 'no-conversion))))
+                :sentinel (lambda (_p _e) (setq done t)))))
+    (unwind-protect
+        (progn
+          (process-send-string
+           proc
+           (concat
+            (format "GET %s HTTP/1.1\r\nHost: evil.example.com\r\n" path)
+            (mapconcat (lambda (h) (format "%s: %s\r\n" (car h) (cdr h))) headers "")
+            "Connection: close\r\n\r\n"))
+          (let ((deadline (+ (float-time) 3.0)))
+            (while (and (not done) (< (float-time) deadline))
+              (accept-process-output proc 0.05)))
+          (decode-coding-string buf 'utf-8))
+      (when (process-live-p proc)
+        (delete-process proc)))))
+
+(ert-deftest test-webx-apps-openapi-generation-and-endpoints ()
+  "Test generation bumps, per-app/aggregate specs, ETag 304, and isolation."
+    (let ((webx-apps-registry (make-hash-table :test #'eq))
+          (webx-apps--server nil)
+          (webx-apps--openapi-options nil)
+          (webx-apps-openapi-enabled-p t)
+          (webx-openapi--cache (make-hash-table :test #'equal))
+          (webx-openapi--cache-order nil)
+          (g0 (webx-apps-generation)))
+      (webx-apps-register
+       'notes
+       :title "Notes"
+       :prefix "/notes"
+       :openapi '(:enabled t :aggregate t :visibility public
+                  :schemas (("Note" . (:type "object" :properties (:id (:type "string"))))))
+       :routes (list (webx-route 'GET "/items/:id"
+                                 (lambda (_r) (webx-json '(:id "1")))
+                                 'note-show
+                                 '(:summary "Show note"
+                                   :responses (("200" . (:description "OK"
+                                                         :content (("application/json" .
+                                                                    (:schema (:$ref "#/components/schemas/Note")))))))))))
+      (webx-apps-register
+       'secret
+       :title "Secret"
+       :prefix "/secret"
+       :routes (list (webx-route 'GET "/admin" (lambda (_r) (webx-text "no")))))
+      (should (> (webx-apps-generation) g0))
+      (unwind-protect
+          (let* ((server (webx-apps-start :port 0 :mode 'local-only))
+                 (port (webx-server-port server))
+                 (app-resp (test-webx-apps--http-get-headers port "/notes/openapi.json"))
+                 (app-yaml (test-webx-apps--http-get-headers port "/notes/openapi.yaml"))
+                 (root-resp (test-webx-apps--http-get-headers port "/openapi.json"))
+                 (root-yaml (test-webx-apps--http-get-headers port "/openapi.yaml"))
+                 (agg-resp (test-webx-apps--http-get-headers port "/_webx/openapi.json"))
+                 (etag (when (string-match "ETag: \\(\"[^\"]+\"\\)" root-resp)
+                         (match-string 1 root-resp))))
+            (should (string-match-p "HTTP/1.1 200 " app-resp))
+            (should (string-match-p "HTTP/1.1 200 " app-yaml))
+            (should (string-match-p "application/yaml" app-yaml))
+            (should (string-match-p "\"/items/{id}\"" app-resp))
+            (should-not (string-match-p "evil.example.com" app-resp))
+            (should (string-match-p "HTTP/1.1 200 " root-resp))
+            (should (string-match-p "HTTP/1.1 200 " root-yaml))
+            (should (string-match-p "application/yaml" root-yaml))
+            (should (string-match-p "HTTP/1.1 200 " agg-resp))
+            (should (string-match-p "\"/notes/items/{id}\"" root-resp))
+            (should (string-match-p "notes\\.Note" root-resp))
+            (should (string-match-p "\"notes-note-show\"" root-resp))
+            (should-not (string-match-p "/secret" root-resp))
+            (should-not (string-match-p "evil.example.com" root-resp))
+            (should etag)
+            ;; Conditional GET -> 304 without Content-Length.
+            (let ((nm (test-webx-apps--http-get-headers
+                       port "/openapi.json"
+                       (list (cons "If-None-Match" etag)))))
+              (should (string-match-p "HTTP/1.1 304 " nm))
+              (should-not (string-match-p "Content-Length:" nm)))
+            ;; webx-openapi-attach attaches to a registered app and bumps generation.
+            (let ((g-att (webx-apps-generation)))
+              (webx-openapi-attach 'secret "/api-spec.json" :title "Secret")
+              (should (> (webx-apps-generation) g-att))
+              (should (seq-some (lambda (r) (string= "/api-spec.json" (webx-route-pattern r)))
+                                (webx-app-routes (webx-apps-get 'secret)))))
+            ;; Unregistering bumps generation and removes app from aggregate spec.
+            (let ((g1 (webx-apps-generation)))
+              (webx-apps-unregister 'notes)
+              (should (> (webx-apps-generation) g1))
+              (let ((agg2 (test-webx-apps--http-get-headers port "/openapi.json")))
+                (should-not (string-match-p "/notes/items" agg2)))))
+        (webx-apps-stop))))
+
 (provide 'test-webx-apps)
 ;;; test-webx-apps.el ends here

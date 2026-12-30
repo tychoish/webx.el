@@ -59,5 +59,36 @@
                     (webx-dispatch routes (webx-request-create
                                           :method 'GET :path "/notes/1")))))))
 
+(ert-deftest webx-resource-openapi-metadata-and-contracts ()
+  (let* ((item-schema '(:type "object" :required ("id") :properties (:id (:type "string"))))
+         (routes (webx-resource-routes
+                  "/api/widgets"
+                  :name 'widgets
+                  :authorize (lambda (r) (webx-request-header r "X-Auth"))
+                  :list (lambda (_r) [])
+                  :create (lambda (_r) '(:id "w1"))
+                  :get (lambda (_r) '(:id "w1"))
+                  :delete (lambda (_r) nil)
+                  :openapi `(:tags ("widgets")
+                             :summary-prefix "widgets"
+                             :item-schema ,item-schema
+                             :create-schema ,item-schema))))
+    (should (= 4 (length routes)))
+    (let ((list-r (seq-find (lambda (r) (eq (webx-route-name r) 'widgets-list)) routes))
+          (get-r (seq-find (lambda (r) (eq (webx-route-name r) 'widgets-get)) routes))
+          (del-r (seq-find (lambda (r) (eq (webx-route-name r) 'widgets-delete)) routes)))
+      (should list-r)
+      (should get-r)
+      (should del-r)
+      (should (webx-http-operation-p (webx-route-operation get-r)))
+      (should (equal '("widgets") (plist-get (webx-route-openapi list-r) :tags)))
+      (should (assoc "403" (plist-get (webx-route-openapi get-r) :responses)))
+      (should (assoc "404" (plist-get (webx-route-openapi get-r) :responses)))
+      (should (assoc "204" (plist-get (webx-route-openapi del-r) :responses))))
+    ;; Default routes without :openapi keep nil metadata and operation.
+    (let ((plain (car (webx-resource-routes "/plain" :list (lambda (_r) [])))))
+      (should-not (webx-route-openapi plain))
+      (should-not (webx-route-operation plain)))))
+
 (provide 'test-webx-resource)
 ;;; test-webx-resource.el ends here

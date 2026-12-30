@@ -209,29 +209,40 @@ Used on Emacs 29 where `dom-print' prints raw text nodes."
   "Copy NODE, storing raw text in REPLACEMENTS for printing.
 SOURCE is the printed original tree, used to exclude token collisions.
 REPLACEMENTS is a symbol holding an alist of placeholder/text pairs.
-Reject enclosing end tags and script HTML comment transitions."
-  (if (not (consp node))
-      node
-    (if (memq (car node) '(style script))
-        (let ((text (mapconcat #'identity (cddr node) ""))
-              (token (make-temp-name "webx-raw-")))
-          (while (or (string-search token source)
-                     (assoc token (symbol-value replacements)))
-            (setq token (make-temp-name "webx-raw-")))
-          (when (or (let ((case-fold-search t))
-                      (string-match-p
-                       (concat "</" (symbol-name (car node)) "[ \t\r\n\f/>]")
-                       text))
-                    (and (eq (car node) 'script)
-                         (string-match-p "<!--" text)))
-            (user-error "Unsafe HTML delimiter in raw style/script text"))
-          (set replacements (cons (cons token text) (symbol-value replacements)))
-          (list (car node) (cadr node) token))
-      (cons (car node)
-            (cons (cadr node)
-                  (seq-map (lambda (child)
-                             (webx--dom-raw-text child source replacements))
-                           (cddr node)))))))
+Reject enclosing end tags and script HTML comment transitions.
+Elements tagged `webx--raw-html' substitute their trusted HTML string
+verbatim (used only by explicit `webx-trusted-html' boundaries)."
+  (cond
+   ((not (consp node)) node)
+   ((eq (car node) 'webx--raw-html)
+    (let ((html (mapconcat #'identity (cddr node) ""))
+          (token (make-temp-name "webx-raw-")))
+      (while (or (string-search token source)
+                 (assoc token (symbol-value replacements)))
+        (setq token (make-temp-name "webx-raw-")))
+      (set replacements (cons (cons token html) (symbol-value replacements)))
+      (list 'webx--raw-html nil token)))
+   ((memq (car node) '(style script))
+    (let ((text (mapconcat #'identity (cddr node) ""))
+          (token (make-temp-name "webx-raw-")))
+      (while (or (string-search token source)
+                 (assoc token (symbol-value replacements)))
+        (setq token (make-temp-name "webx-raw-")))
+      (when (or (let ((case-fold-search t))
+                  (string-match-p
+                   (concat "</" (symbol-name (car node)) "[ \t\r\n\f/>]")
+                   text))
+                (and (eq (car node) 'script)
+                     (string-match-p "<!--" text)))
+        (user-error "Unsafe HTML delimiter in raw style/script text"))
+      (set replacements (cons (cons token text) (symbol-value replacements)))
+      (list (car node) (cadr node) token)))
+   (t
+    (cons (car node)
+          (cons (cadr node)
+                (seq-map (lambda (child)
+                           (webx--dom-raw-text child source replacements))
+                         (cddr node)))))))
 
 (defvar webx--dom-raw-replacements nil
   "Dynamically bound raw text substitutions during DOM rendering.")
@@ -240,7 +251,7 @@ Reject enclosing end tags and script HTML comment transitions."
   "Return `dom' NODE printed as an HTML5 document or fragment string.
 An `html' root element is preceded by a doctype.  Style and script text
 is preserved verbatim; enclosing end tags and script HTML comments
-are rejected."
+are rejected.  Explicit `webx--raw-html' nodes are replaced verbatim."
   (let* ((webx--dom-raw-replacements nil)
          (prepared (webx--dom-raw-text node (prin1-to-string node)
                                        'webx--dom-raw-replacements)))
@@ -253,8 +264,12 @@ are rejected."
       (let ((case-fold-search nil))
         (dolist (pair webx--dom-raw-replacements)
           (goto-char (point-min))
-          (when (search-forward (car pair) nil t)
-            (replace-match (cdr pair) t t))))
+          (let ((wrapper (concat "<webx--raw-html>" (car pair) "</webx--raw-html>")))
+            (cond
+             ((search-forward wrapper nil t)
+              (replace-match (cdr pair) t t))
+             ((search-forward (car pair) nil t)
+              (replace-match (cdr pair) t t))))))
       (buffer-string))))
 
 (defun webx-response-normalize (value)
@@ -274,25 +289,47 @@ unchanged.  nil becomes a 404 response."
 Called with a `webx-request' and a `webx-response'.  `webx-server' sets
 this; tests may bind it.")
 
+(declare-function webx-http-dispatch-operation "webx-http" (operation request))
+(declare-function webx-http-validate-response "webx-http" (operation request response))
+
 (defun webx-respond (request response)
   "Send RESPONSE for REQUEST from an asynchronous handler.
-RESPONSE may be anything `webx-response-normalize' accepts."
-  (let ((fn (or (plist-get (webx-request-state request) :webx-respond)
-                webx-respond-function)))
+RESPONSE may be anything `webx-response-normalize' accepts.
+When REQUEST carries an `:http-operation', validate RESPONSE against
+its contract before delivery."
+  (let* ((state (webx-request-state request))
+         (fn (or (plist-get state :webx-respond)
+                 webx-respond-function)))
     (unless fn
       (error "No webx transport is installed"))
-    (funcall fn request (webx-response-normalize response))))
+    (let* ((norm (webx-response-normalize response))
+           (op (plist-get state :http-operation))
+           (checked (if (and op (fboundp 'webx-http-validate-response))
+                        (webx-http-validate-response op request norm)
+                      norm)))
+      (funcall fn request checked))))
+
+;;; Subsystem response aliases
+
+(defalias 'webx-response-html #'webx-html)
+(defalias 'webx-response-json #'webx-json)
+(defalias 'webx-response-text #'webx-text)
+(defalias 'webx-response-redirect #'webx-redirect)
+(defalias 'webx-response-error #'webx-error)
 
 ;;; Routes
 
 (cl-defstruct (webx-route
-               (:constructor webx-route--create))
+               (:constructor webx-route--create)
+               (:copier webx-route--copy))
   "A route: METHOD and PATTERN mapped to HANDLER."
   (name nil :documentation "Symbol naming the route, or nil.")
   (method nil :documentation "Method symbol, or t for any method.")
   (pattern "/" :documentation "Path pattern string.")
   (segments nil :documentation "Parsed pattern segments.")
-  (handler nil :documentation "Function of one `webx-request'."))
+  (handler nil :documentation "Function of one `webx-request'.")
+  (openapi nil :documentation "Optional OpenAPI operation metadata plist.")
+  (operation nil :documentation "Optional `webx-http-operation' descriptor."))
 
 (defun webx--split-path (path)
   "Return the non-empty, URL-decoded segments of PATH."
@@ -312,14 +349,47 @@ Each matcher is a literal string, (param . NAME) for \":NAME\", or
                (_ segment)))
            (split-string pattern "/" t)))
 
-(defun webx-route (method pattern handler &optional name)
+(defun webx-route (method pattern handler &optional name openapi operation)
   "Return a `webx-route' for METHOD, PATTERN and HANDLER.
 METHOD is a method symbol such as `GET', or t to match any method.
 PATTERN is a path such as \"/n/:id\" or \"/static/*path\".  HANDLER
-is called with a `webx-request'.  NAME optionally names the route."
+is called with a `webx-request'.  NAME optionally names the route.
+OPENAPI is an optional plist of OpenAPI operation metadata.
+OPERATION is an optional `webx-http-operation' contract descriptor."
   (webx-route--create :name name :method method :pattern pattern
                       :segments (webx--parse-pattern pattern)
-                      :handler handler))
+                      :handler handler :openapi openapi
+                      :operation operation))
+
+(defun webx--merge-plist (base extra)
+  "Return a new plist merging EXTRA entries onto BASE."
+  (let ((out (copy-sequence base))
+        (rest extra))
+    (while rest
+      (let ((k (pop rest))
+            (v (pop rest)))
+        (setq out (plist-put out k v))))
+    out))
+
+(defun webx-route-with-openapi (route metadata)
+  "Return a copy of ROUTE with OpenAPI plist METADATA merged in.
+Does not mutate ROUTE.  METADATA must be a plist or nil."
+  (unless (webx-route-p route)
+    (user-error "Expected a webx-route, got: %S" route))
+  (when (and metadata (not (and (listp metadata) (cl-evenp (length metadata)))))
+    (user-error "OpenAPI route metadata must be a plist: %S" metadata))
+  (let ((copy (webx-route--copy route)))
+    (setf (webx-route-openapi copy)
+          (webx--merge-plist (webx-route-openapi route) metadata))
+    copy))
+
+(defun webx-route-with-operation (route operation)
+  "Return a copy of ROUTE with `webx-http-operation' OPERATION attached."
+  (unless (webx-route-p route)
+    (user-error "Expected a webx-route, got: %S" route))
+  (let ((copy (webx-route--copy route)))
+    (setf (webx-route-operation copy) operation)
+    copy))
 
 (defun webx--match-segments (matchers segments)
   "Match MATCHERS against path SEGMENTS.
@@ -351,11 +421,19 @@ without params is (nil) rather than nil.  HEAD matches GET routes."
                           (webx--split-path path))))
 
 (defun webx-find-route (routes method path)
-  "Return (ROUTE . PARAMS) for the first of ROUTES matching METHOD PATH."
-  (seq-some (lambda (route)
-              (when-let* ((match (webx-route-match route method path)))
-                (cons route (car match))))
-            routes))
+  "Return (ROUTE . PARAMS) for the first of ROUTES matching METHOD PATH.
+For `HEAD' requests, prefer an explicit `HEAD' route over a `GET'
+fallback match."
+  (let ((head-fallback nil))
+    (cl-block nil
+      (dolist (route routes)
+        (when-let* ((match (webx-route-match route method path)))
+          (if (and (eq method 'HEAD)
+                   (eq (webx-route-method route) 'GET))
+              (unless head-fallback
+                (setq head-fallback (cons route (car match))))
+            (cl-return (cons route (car match))))))
+      head-fallback)))
 
 (defun webx--allowed-methods (routes path)
   "Return distinct HTTP methods from ROUTES matching PATH.
@@ -389,16 +467,21 @@ yield a 500 response instead of propagating."
               (setq state (plist-put state :route-prefix nil))))
           (when-let* ((name (webx-route-name route)))
             (setq state (plist-put state :route-name name)))
-          (setf (webx-request-state request) state)
-          (setf (webx-request-params request) (cdr found))
-          (condition-case err
-              (webx-response-normalize
-               (funcall (webx-route-handler route) request))
-            (user-error (webx-error 400 (error-message-string err)))
-            (json-error (webx-error 400 "Invalid JSON request body"))
-            (error
-             (message "webx handler error: %s" (error-message-string err))
-             (webx-error 500 "Internal server error"))))
+          (let ((op (webx-route-operation route)))
+            (when op
+              (setq state (plist-put state :http-operation op)))
+            (setf (webx-request-state request) state)
+            (setf (webx-request-params request) (cdr found))
+            (condition-case err
+                (if (and op (fboundp 'webx-http-dispatch-operation))
+                    (webx-http-dispatch-operation op request)
+                  (webx-response-normalize
+                   (funcall (webx-route-handler route) request)))
+              (user-error (webx-error 400 (error-message-string err)))
+              (json-error (webx-error 400 "Invalid JSON request body"))
+              (error
+               (message "webx handler error: %s" (error-message-string err))
+               (webx-error 500 "Internal server error")))))
       (if-let* ((methods (webx--allowed-methods routes path)))
           (let ((response (webx-error 405 "Method not allowed")))
             (push (cons "Allow" (mapconcat #'symbol-name methods ", "))
