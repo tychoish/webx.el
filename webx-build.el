@@ -433,23 +433,50 @@ Uses the pure-Emacs seed compiler into a temporary directory unless
       (message "%s" (string-trim output)))
     output))
 
+(defun webx-build--lint-seed (root config eli-root strict)
+  "Lint project CONFIG in ROOT using `eliscript-analyzer' via ELI-ROOT.
+When STRICT is non-nil, exit non-zero on any lint diagnostic."
+  (webx-build--compile-seed-eval
+   root eli-root
+   `(progn
+      (require 'eliscript-project)
+      (require 'eliscript-reader)
+      (require 'eliscript-expander)
+      (require 'eliscript-analyzer)
+      (require 'eliscript-diagnostic)
+      (let* ((request (eliscript-project-read-configuration ,config))
+             (entries (eliscript-project-request-entries request))
+             (total 0))
+        (dolist (entry entries)
+          (let* ((forms (eliscript-read-located-file entry))
+                 (expanded (eliscript-expand-module forms entry))
+                 (diags (eliscript-lint-module expanded entry)))
+            (dolist (diag diags)
+              (setq total (1+ total))
+              (princ (format "%s [%s %s]\n"
+                             (eliscript-diagnostic-render diag)
+                             (eliscript-diagnostic-severity diag)
+                             (eliscript-diagnostic-code diag))))))
+        (princ (format "Linted %d module(s) (%d diagnostic(s)).\n"
+                       (length entries) total))
+        (when (and ,strict (> total 0))
+          (kill-emacs 1))))))
+
 ;;;###autoload
 (defun webx-lint-frontend (&optional directory strict)
-  "Run optional Eliscript `.eli' lint rules in DIRECTORY via Node.js.
-When STRICT is non-nil, pass `--strict' so warnings exit non-zero.
-This is an external validation helper and is never run during builds."
+  "Run Eliscript `.eli' lint rules in DIRECTORY via `eliscript-analyzer'.
+Runs purely in Emacs Lisp using the bootstrapped seed compiler (no Node.js
+or `node_modules' required).  When STRICT is non-nil, signal an error if any
+lint diagnostic is reported."
   (interactive (list (read-directory-name "Frontend project directory: ")
                      current-prefix-arg))
   (let* ((root (expand-file-name (or directory default-directory)))
          (config (webx-build--ensure-config root))
-         (args (append (list (webx-build--host-script "check-cli.mjs")
-                             "--config" config "--lint")
-                       (when strict (list "--strict")))))
-    (webx-build-bootstrap)
-    (let ((output (apply #'webx-build--run root (webx-build--node) args)))
-      (when (called-interactively-p 'interactive)
-        (message "%s" (string-trim output)))
-      output)))
+         (eli-root (webx-build-bootstrap))
+         (output (webx-build--lint-seed root config eli-root strict)))
+    (when (called-interactively-p 'interactive)
+      (message "%s" (string-trim output)))
+    output))
 
 ;;;###autoload
 (defun webx-build-frontend (&optional directory)
