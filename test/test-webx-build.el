@@ -113,10 +113,47 @@
             (should-error (webx-build--verify-digest file ""))))
       (delete-file file))))
 
-(ert-deftest webx-build-eliscript-root-detects-local-compiler ()
-  (let ((root (webx-build--eliscript-root)))
-    (should root)
-    (should (webx-build--eliscript-root-p root))))
+(defun test-webx-build--write-compiler-cli (root)
+  "Create a minimal `compiler/eliscript-project-cli.el' stub under ROOT."
+  (let ((compiler-dir (expand-file-name "compiler" root)))
+    (make-directory compiler-dir t)
+    (with-temp-file (expand-file-name "eliscript-project-cli.el" compiler-dir)
+      (insert ";;; eliscript-project-cli.el --- stub -*- lexical-binding: t; -*-\n"))
+    root))
+
+(ert-deftest webx-build-eliscript-root-resolution ()
+  (let* ((tmp (make-temp-file "webx-eli-roots-" t))
+         (explicit (test-webx-build--write-compiler-cli
+                    (expand-file-name "explicit" tmp)))
+         (on-path (test-webx-build--write-compiler-cli
+                   (expand-file-name "on-path" tmp)))
+         (cache-base (expand-file-name "cache" tmp))
+         (cached (test-webx-build--write-compiler-cli
+                  (expand-file-name "9.9.9" cache-base)))
+         (fake-dir (expand-file-name "webx-dir" tmp)))
+    (unwind-protect
+        (let ((webx-build--directory fake-dir)
+              (webx-build-eliscript-version "9.9.9")
+              (webx-build-cache-directory cache-base))
+          ;; Explicit directory wins over load-path and cache.
+          (let ((webx-build-eliscript-directory explicit)
+                (load-path (list (expand-file-name "compiler" on-path))))
+            (should (equal (webx-build--eliscript-root) explicit))
+            (should (webx-build--eliscript-root-p explicit)))
+          ;; Falls back to load-path when explicit directory is unset.
+          (let ((webx-build-eliscript-directory nil)
+                (load-path (list (expand-file-name "compiler" on-path))))
+            (should (equal (webx-build--eliscript-root) on-path)))
+          ;; Falls back to versioned cache directory when not on load-path.
+          (let ((webx-build-eliscript-directory nil)
+                (load-path nil))
+            (should (equal (webx-build--eliscript-root) cached)))
+          ;; Returns nil when no candidate directory has the compiler CLI.
+          (let ((webx-build-eliscript-directory nil)
+                (webx-build-eliscript-version "0.0.0-missing")
+                (load-path nil))
+            (should-not (webx-build--eliscript-root))))
+      (delete-directory tmp t))))
 
 (ert-deftest webx-build-frontend-tests-returns-nil-when-no-eli-suites ()
   (let ((dir (make-temp-file "webx-build-noeli-" t)))

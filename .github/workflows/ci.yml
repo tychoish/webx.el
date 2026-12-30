@@ -48,7 +48,7 @@ jobs:
             --eval "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (webx-build-frontend-tests default-directory))"
 
       - name: Verify committed bundles match source
-        run: git diff --exit-code assets/dist
+        run: git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code assets/dist
 
       - uses: actions/upload-artifact@v4
         with:
