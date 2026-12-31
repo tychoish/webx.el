@@ -50,15 +50,22 @@ function postJson(url, payload, options) {
     return fetchJson(url, opts);
   }
 }
+function deleteJson(url, options) {
+  {
+    let base = ((__eliscript_value_11) => (__eliscript_truthy(__eliscript_value_11) ? __eliscript_value_11 : ({})))(options);
+    let opts = (globalThis.Object)["assign"](({}), base, ({"method": "DELETE"}));
+    return fetchJson(url, opts);
+  }
+}
 function readQueryParam(name, search) {
   {
-    const __eliscript_value_11 = globalThis;
+    const __eliscript_value_12 = globalThis;
     {
-      let g = __eliscript_value_11;
+      let g = __eliscript_value_12;
       {
-        const __eliscript_value_12 = (__eliscript_truthy(search != null) ? search : ((__eliscript_value_13) => (__eliscript_truthy(__eliscript_value_13) ? ((g)["location"])["search"] : __eliscript_value_13))((g)["location"]));
+        const __eliscript_value_13 = (__eliscript_truthy(search != null) ? search : ((__eliscript_value_14) => (__eliscript_truthy(__eliscript_value_14) ? ((g)["location"])["search"] : __eliscript_value_14))((g)["location"]));
         {
-          let raw = __eliscript_value_12;
+          let raw = __eliscript_value_13;
           if ((!(__eliscript_truthy(raw)) || (raw === "") || (typeof URLSearchParams === "undefined"))) {
             return null;
           } else {
@@ -79,42 +86,42 @@ function readQueryParam(name, search) {
 }
 function updateQueryParams(updates, options) {
   {
-    const __eliscript_value_14 = globalThis;
+    const __eliscript_value_15 = globalThis;
     {
-      let g = __eliscript_value_14;
+      let g = __eliscript_value_15;
       {
-        const __eliscript_value_15 = ((__eliscript_value_16) => (__eliscript_truthy(__eliscript_value_16) ? __eliscript_value_16 : ({})))(options);
+        const __eliscript_value_16 = ((__eliscript_value_17) => (__eliscript_truthy(__eliscript_value_17) ? __eliscript_value_17 : ({})))(options);
         {
-          let opts = __eliscript_value_15;
+          let opts = __eliscript_value_16;
           {
-            const __eliscript_value_17 = ((__eliscript_value_18) => (__eliscript_truthy(__eliscript_value_18) ? __eliscript_value_18 : (g)["location"]))((opts)["location"]);
+            const __eliscript_value_18 = ((__eliscript_value_19) => (__eliscript_truthy(__eliscript_value_19) ? __eliscript_value_19 : (g)["location"]))((opts)["location"]);
             {
-              let loc = __eliscript_value_17;
+              let loc = __eliscript_value_18;
               {
-                const __eliscript_value_19 = ((__eliscript_value_20) => (__eliscript_truthy(__eliscript_value_20) ? __eliscript_value_20 : (g)["history"]))((opts)["history"]);
+                const __eliscript_value_20 = ((__eliscript_value_21) => (__eliscript_truthy(__eliscript_value_21) ? __eliscript_value_21 : (g)["history"]))((opts)["history"]);
                 {
-                  let hist = __eliscript_value_19;
+                  let hist = __eliscript_value_20;
                   {
-                    const __eliscript_value_21 = (__eliscript_truthy(opts.search != null) ? (opts)["search"] : ((__eliscript_value_22) => (__eliscript_truthy(__eliscript_value_22) ? (loc)["search"] : __eliscript_value_22))(loc));
+                    const __eliscript_value_22 = (__eliscript_truthy(opts.search != null) ? (opts)["search"] : ((__eliscript_value_23) => (__eliscript_truthy(__eliscript_value_23) ? (loc)["search"] : __eliscript_value_23))(loc));
                     {
-                      let rawSearch = __eliscript_value_21;
+                      let rawSearch = __eliscript_value_22;
                       {
-                        const __eliscript_value_23 = ((__eliscript_value_24) => (__eliscript_truthy(__eliscript_value_24) ? __eliscript_value_24 : "/"))(((__eliscript_value_25) => (__eliscript_truthy(__eliscript_value_25) ? (loc)["pathname"] : __eliscript_value_25))(loc));
+                        const __eliscript_value_24 = ((__eliscript_value_25) => (__eliscript_truthy(__eliscript_value_25) ? __eliscript_value_25 : "/"))(((__eliscript_value_26) => (__eliscript_truthy(__eliscript_value_26) ? (loc)["pathname"] : __eliscript_value_26))(loc));
                         {
-                          let pathname = __eliscript_value_23;
+                          let pathname = __eliscript_value_24;
                           {
-                            const __eliscript_value_26 = ((__eliscript_value_27) => (__eliscript_truthy(__eliscript_value_27) ? __eliscript_value_27 : ""))(((__eliscript_value_28) => (__eliscript_truthy(__eliscript_value_28) ? (loc)["hash"] : __eliscript_value_28))(loc));
+                            const __eliscript_value_27 = ((__eliscript_value_28) => (__eliscript_truthy(__eliscript_value_28) ? __eliscript_value_28 : ""))(((__eliscript_value_29) => (__eliscript_truthy(__eliscript_value_29) ? (loc)["hash"] : __eliscript_value_29))(loc));
                             {
-                              let hash = __eliscript_value_26;
+                              let hash = __eliscript_value_27;
                               {
-                                const __eliscript_value_29 = (__eliscript_truthy(opts.replace != null) ? (opts)["replace"] : true);
+                                const __eliscript_value_30 = (__eliscript_truthy(opts.replace != null) ? (opts)["replace"] : true);
                                 {
-                                  let replace = __eliscript_value_29;
+                                  let replace = __eliscript_value_30;
                                   if ((typeof URLSearchParams === "undefined")) {
-                                    return (String(pathname) + String(((__eliscript_value_30) => (__eliscript_truthy(__eliscript_value_30) ? __eliscript_value_30 : ""))(rawSearch)) + String(hash));
+                                    return (String(pathname) + String(((__eliscript_value_31) => (__eliscript_truthy(__eliscript_value_31) ? __eliscript_value_31 : ""))(rawSearch)) + String(hash));
                                   } else {
                                     {
-                                      let params = new (globalThis.URLSearchParams)(((__eliscript_value_31) => (__eliscript_truthy(__eliscript_value_31) ? __eliscript_value_31 : ""))(rawSearch));
+                                      let params = new (globalThis.URLSearchParams)(((__eliscript_value_32) => (__eliscript_truthy(__eliscript_value_32) ? __eliscript_value_32 : ""))(rawSearch));
                                       if (__eliscript_truthy(updates)) {
                                         ((globalThis.Object)["keys"](updates))["forEach"](((key) => {
                                           {
@@ -160,5 +167,5 @@ function updateQueryParams(updates, options) {
     }
   }
 }
-export {fetchJson, postJson, readQueryParam, updateQueryParams};
+export {fetchJson, postJson, deleteJson, readQueryParam, updateQueryParams};
 //# sourceMappingURL=http.mjs.map

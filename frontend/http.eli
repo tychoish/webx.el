@@ -38,6 +38,14 @@
                      :body (js-call globalThis.JSON :stringify payload)))))
       (fetchJson url opts)))
 
+  (defun deleteJson (url options)
+    (let* ((base (or options (js-object)))
+           (opts (js-call globalThis.Object :assign
+                   (js-object)
+                   base
+                   (js-object :method "DELETE"))))
+      (fetchJson url opts)))
+
   (defun readQueryParam (name search)
     (let* ((g (js* "globalThis"))
            (raw (if (js* "search != null")
@@ -79,4 +87,4 @@
                   (js-call hist :pushState nil "" nextUrl))))
             nextUrl)))))
 
-  (export fetchJson postJson readQueryParam updateQueryParams))
+  (export fetchJson postJson deleteJson readQueryParam updateQueryParams))

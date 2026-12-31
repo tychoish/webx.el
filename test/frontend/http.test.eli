@@ -1,7 +1,7 @@
 (module webx.test.http
   (import "node:test" afterEach describe test)
   (import "../../assets/dist/http.mjs"
-          fetchJson postJson readQueryParam updateQueryParams)
+          fetchJson postJson deleteJson readQueryParam updateQueryParams)
   (import "./test-helper.eli" eq deepEq isNull rejects)
 
   (defconst origFetch (get (js* "globalThis") :fetch))
@@ -59,6 +59,20 @@
               (eq (get (get (get captured :options) :headers) "X-Custom") "1")
               (eq (get (get captured :options) :body)
                   (js-call globalThis.JSON :stringify (js-object :title "Note")))))))
+
+      (test "deleteJson sends DELETE preserving headers and options"
+        (async ()
+          (let ((captured nil))
+            (put (js* "globalThis") :fetch
+                 (async (url options)
+                   (setq captured (js-object :url url :options options))
+                   (makeResponse t 200 (js-call globalThis.JSON :stringify (js-object :ok t)))))
+            (let ((res (await (deleteJson "/api/items/1"
+                                          (js-object :headers (js-object "X-Custom" "1"))))))
+              (deepEq res (js-object :ok t))
+              (eq (get captured :url) "/api/items/1")
+              (eq (get (get captured :options) :method) "DELETE")
+              (eq (get (get (get captured :options) :headers) "X-Custom") "1")))))
 
       (test "readQueryParam reads params and tolerates missing search"
         (lambda ()
