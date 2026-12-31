@@ -1,0 +1,216 @@
+(module webx.assert.shim
+  (defun assertionError (message)
+    (let ((err (new globalThis.Error (or message "Assertion failed"))))
+      (put err :name "AssertionError")
+      err))
+
+  (defun formatValue (v)
+    (try
+      (cond
+        ((js* "v === undefined") "undefined")
+        ((js* "typeof v === 'symbol'") (js-call v :toString))
+        ((js* "typeof v === 'function'") (str "[Function " (or (get v :name) "anonymous") "]"))
+        ((js* "Object.is(v, -0)") "-0")
+        ((js* "typeof v === 'number' && Number.isNaN(v)") "NaN")
+        ((js* "v instanceof Date") (str "Date(" (js-call v :toISOString) ")"))
+        ((js* "v instanceof RegExp") (js-call v :toString))
+        (t (let ((json (js-call globalThis.JSON :stringify v)))
+             (if (js* "json === undefined") (globalThis.String v) json))))
+      (catch _e
+        (globalThis.String v))))
+
+  (defun deepEqualInner (a b seenA seenB)
+    (cond
+      ((js-call globalThis.Object :is a b) t)
+      ((js* "a === null || b === null || typeof a !== 'object' || typeof b !== 'object'") false)
+      (t
+       (let ((idx (js-call seenA :indexOf a)))
+         (if (>= idx 0)
+           (js* "seenB[idx] === b")
+           (let ((protoA (js-call globalThis.Object :getPrototypeOf a))
+                 (protoB (js-call globalThis.Object :getPrototypeOf b)))
+             (if (js* "protoA !== protoB")
+               false
+               (progn
+                 (js-call seenA :push a)
+                 (js-call seenB :push b)
+                 (let ((eqResult
+                         (cond
+                           ((js-call globalThis.Array :isArray a)
+                            (if (or (not (js-call globalThis.Array :isArray b))
+                                    (not (= (js-length a) (js-length b))))
+                              false
+                              (let ((i 0)
+                                    (ok t))
+                                (while (and ok (< i (js-length a)))
+                                  (unless (deepEqualInner (aref a i) (aref b i) seenA seenB)
+                                    (setq ok false))
+                                  (setq i (1+ i)))
+                                ok)))
+                           ((js* "a instanceof Date")
+                            (js-call globalThis.Object :is (js-call a :getTime) (js-call b :getTime)))
+                           ((js* "a instanceof RegExp")
+                            (and (= (get a :source) (get b :source))
+                                 (= (get a :flags) (get b :flags))))
+                           ((js* "a instanceof Set")
+                            (if (not (= (get a :size) (get b :size)))
+                              false
+                              (let ((aArr (js-call globalThis.Array :from a))
+                                    (bArr (js-call globalThis.Array :from b))
+                                    (used (js-array))
+                                    (ok t)
+                                    (i 0))
+                                (while (and ok (< i (js-length aArr)))
+                                  (let ((found false)
+                                        (j 0))
+                                    (while (and (not found) (< j (js-length bArr)))
+                                      (when (and (not (aref used j))
+                                                 (deepEqualInner (aref aArr i) (aref bArr j) seenA seenB))
+                                        (js* "used[j] = true")
+                                        (setq found t))
+                                      (setq j (1+ j)))
+                                    (unless found (setq ok false)))
+                                  (setq i (1+ i)))
+                                ok)))
+                           ((js* "a instanceof Map")
+                            (if (not (= (get a :size) (get b :size)))
+                              false
+                              (let ((aArr (js-call globalThis.Array :from (js-call a :entries)))
+                                    (bArr (js-call globalThis.Array :from (js-call b :entries)))
+                                    (used (js-array))
+                                    (ok t)
+                                    (i 0))
+                                (while (and ok (< i (js-length aArr)))
+                                  (let ((found false)
+                                        (ai (aref aArr i))
+                                        (j 0))
+                                    (while (and (not found) (< j (js-length bArr)))
+                                      (let ((bj (aref bArr j)))
+                                        (when (and (not (aref used j))
+                                                   (deepEqualInner (aref ai 0) (aref bj 0) seenA seenB)
+                                                   (deepEqualInner (aref ai 1) (aref bj 1) seenA seenB))
+                                          (js* "used[j] = true")
+                                          (setq found t)))
+                                      (setq j (1+ j)))
+                                    (unless found (setq ok false)))
+                                  (setq i (1+ i)))
+                                ok)))
+                           ((js-call globalThis.ArrayBuffer :isView a)
+                            (if (or (not (js-call globalThis.ArrayBuffer :isView b))
+                                    (not (= (get a :byteLength) (get b :byteLength))))
+                              false
+                              (let ((va (new globalThis.Uint8Array (get a :buffer) (get a :byteOffset) (get a :byteLength)))
+                                    (vb (new globalThis.Uint8Array (get b :buffer) (get b :byteOffset) (get b :byteLength)))
+                                    (ok t)
+                                    (i 0))
+                                (while (and ok (< i (js-length va)))
+                                  (when (not (= (aref va i) (aref vb i)))
+                                    (setq ok false))
+                                  (setq i (1+ i)))
+                                ok)))
+                           (t
+                            (let ((keysA (js-call globalThis.Object :keys a))
+                                  (keysB (js-call globalThis.Object :keys b)))
+                              (if (not (= (js-length keysA) (js-length keysB)))
+                                false
+                                (let ((ok t)
+                                      (i 0))
+                                  (while (and ok (< i (js-length keysA)))
+                                    (let ((k (aref keysA i)))
+                                      (if (not (js-call globalThis.Object.prototype.hasOwnProperty :call b k))
+                                        (setq ok false)
+                                        (unless (deepEqualInner (get a k) (get b k) seenA seenB)
+                                          (setq ok false))))
+                                    (setq i (1+ i)))
+                                  ok)))))))
+                   (js-call seenA :pop)
+                   (js-call seenB :pop)
+                   eqResult)))))))))
+
+  (defun matchError (err matcher message)
+    (when (js* "matcher !== undefined && matcher !== null")
+      (let ((errMsg (if (and err (= (js* "typeof err") "object") (get err :message))
+                      (globalThis.String (get err :message))
+                      (globalThis.String err))))
+        (cond
+          ((js* "matcher instanceof RegExp")
+           (unless (js-call matcher :test errMsg)
+             (throw (assertionError
+                      (or message
+                          (str "Error message " (formatValue errMsg) " did not match " (js-call matcher :toString)))))))
+          ((js* "typeof matcher === 'string'")
+           (unless (js-call errMsg :includes matcher)
+             (throw (assertionError
+                      (or message
+                          (str "Error message " (formatValue errMsg) " did not include " (formatValue matcher)))))))
+          ((js* "typeof matcher === 'function'")
+           (let ((isCtor (and (get matcher :prototype)
+                              (js* "err instanceof matcher"))))
+             (unless (or isCtor (funcall matcher err))
+               (throw (assertionError
+                        (or message
+                            (str "Error did not match predicate/constructor: " (formatValue err))))))))
+          (t t)))))
+
+  (defun strictEqual (actual expected message)
+    (unless (js-call globalThis.Object :is actual expected)
+      (throw (assertionError
+               (or message
+                   (str "Expected strictEqual: actual=" (formatValue actual) " expected=" (formatValue expected)))))))
+
+  (defun notStrictEqual (actual expected message)
+    (when (js-call globalThis.Object :is actual expected)
+      (throw (assertionError
+               (or message
+                   (str "Expected values to be strictly unequal: " (formatValue actual)))))))
+
+  (defun deepStrictEqual (actual expected message)
+    (unless (deepEqualInner actual expected (js-array) (js-array))
+      (throw (assertionError
+               (or message
+                   (str "Expected deepStrictEqual: actual=" (formatValue actual) " expected=" (formatValue expected)))))))
+
+  (defun ok (value message)
+    (unless value
+      (throw (assertionError (or message (str "Expected truthy value, got " (formatValue value)))))))
+
+  (defun throws (fn matcher message)
+    (let ((threw false)
+          (caught nil))
+      (try
+        (funcall fn)
+        (catch err
+          (setq threw t)
+          (setq caught err)))
+      (unless threw
+        (throw (assertionError (or message "Missing expected exception."))))
+      (matchError caught matcher message)))
+
+  (defun rejects (asyncFnOrPromise matcher message)
+    (let ((runner (async ()
+                    (let ((rejected false)
+                          (caught nil))
+                      (try
+                        (let ((target (if (= (js* "typeof asyncFnOrPromise") "function")
+                                        (funcall asyncFnOrPromise)
+                                        asyncFnOrPromise)))
+                          (await target))
+                        (catch err
+                          (setq rejected t)
+                          (setq caught err)))
+                      (unless rejected
+                        (throw (assertionError (or message "Missing expected rejection."))))
+                      (matchError caught matcher message)))))
+      (funcall runner)))
+
+  (defconst assert
+    (js-object
+      :strictEqual strictEqual
+      :notStrictEqual notStrictEqual
+      :deepStrictEqual deepStrictEqual
+      :ok ok
+      :throws throws
+      :rejects rejects))
+
+  (export-default assert)
+  (export strictEqual notStrictEqual deepStrictEqual ok throws rejects assert))

@@ -1,0 +1,104 @@
+(module webx.test.harness
+  (import "./test-shim.eli" runAllSuites)
+
+  (defvar reported false)
+
+  (defun readToken ()
+    (let ((meta (js-call globalThis.document :querySelector "meta[name=\"webx-test-token\"]")))
+      (if meta
+        (or (js-call meta :getAttribute "content") "")
+        "")))
+
+  (defun formatFatal (err phase moduleUrl)
+    (let ((isObj (and err (= (js* "typeof err") "object"))))
+      (js-object
+        :phase (or phase "runtime")
+        :module (or moduleUrl "")
+        :message (if (and isObj (get err :message))
+                   (globalThis.String (get err :message))
+                   (globalThis.String err))
+        :stack (if (and isObj (get err :stack))
+                 (globalThis.String (get err :stack))
+                 ""))))
+
+  (defun postJson (path token payload)
+    (js-call (js* "globalThis") :fetch path
+             (js-object
+               :method "POST"
+               :headers (js-object
+                          "Content-Type" "application/json"
+                          "X-Webx-Test-Token" token)
+               :body (js-call globalThis.JSON :stringify payload))))
+
+  (defun reportError (token err phase moduleUrl)
+    (let ((runner (async ()
+                    (unless reported
+                      (setq reported t)
+                      (try
+                        (await (postJson "/__webx_test/error" token (formatFatal err phase moduleUrl)))
+                        (catch _e nil))))))
+      (funcall runner)))
+
+  (defun reportDone (token result)
+    (let ((runner (async ()
+                    (unless reported
+                      (setq reported t)
+                      (try
+                        (await (postJson "/__webx_test/done" token result))
+                        (catch _e nil))))))
+      (funcall runner)))
+
+  (defun loadAndRun (token)
+    (let ((runner (async ()
+                    (let ((manifest nil)
+                          (failed false))
+                      (try
+                        (let ((resp (await (js-call (js* "globalThis") :fetch "/__webx_test/manifest.json"))))
+                          (unless (get resp :ok)
+                            (throw (new globalThis.Error (str "Failed to fetch manifest: HTTP " (get resp :status)))))
+                          (setq manifest (await (js-call resp :json))))
+                        (catch err
+                          (setq failed t)
+                          (await (reportError token err "manifest" "/__webx_test/manifest.json"))))
+                      (unless failed
+                        (let ((modules (and manifest (get manifest :modules))))
+                          (if (or (not (js-call globalThis.Array :isArray modules))
+                                  (= (js-length modules) 0))
+                            (progn
+                              (setq failed t)
+                              (await (reportError token
+                                                  (new globalThis.Error "No test modules in manifest")
+                                                  "manifest"
+                                                  "/__webx_test/manifest.json")))
+                            (let ((i 0))
+                              (while (and (not failed) (< i (js-length modules)))
+                                (let ((modUrl (aref modules i)))
+                                  (try
+                                    (await (js* "import(modUrl)"))
+                                    (catch err
+                                      (setq failed t)
+                                      (await (reportError token err "import" modUrl)))))
+                                (setq i (1+ i)))))))
+                      (unless failed
+                        (try
+                          (let ((result (await (runAllSuites (js-object)))))
+                            (await (reportDone token result)))
+                          (catch err
+                            (await (reportError token err "run" "")))))))))
+      (funcall runner)))
+
+  (defun run ()
+    (let ((token (readToken)))
+      (js-call globalThis.window :addEventListener "error"
+               (lambda (event)
+                 (let ((err (or (get event :error)
+                                (get event :message)
+                                "Uncaught window error")))
+                   (reportError token err "error" (get event :filename)))))
+      (js-call globalThis.window :addEventListener "unhandledrejection"
+               (lambda (event)
+                 (let ((reason (or (get event :reason) "Unhandled promise rejection")))
+                   (reportError token reason "unhandledrejection" ""))))
+      (loadAndRun token)))
+
+  (run))

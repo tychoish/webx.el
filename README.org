@@ -130,18 +130,25 @@ Eliscript compiler tarball into =~/.cache/webx-eliscript/= when not already
 on =load-path=):
 
 - Interactive: =M-x webx-check-frontend=, =M-x webx-build-frontend=,
-  =M-x webx-lint-frontend=, =M-x webx-test-frontend=.
+  =M-x webx-lint-frontend=, =M-x webx-test-frontend-browser= (headless
+  Chromium, zero Node), and =M-x webx-test-frontend= (fast =node --test=
+  fallback).
 - Via =builder.el=: discovers =eliscript build=, =eliscript check=,
   =eliscript lint=, =eliscript build-tests=, and =eliscript test= targets
   automatically for any directory with =eliscript.json=.
 - Via =clix= (=webx-cli.el=): =--webx-check DIR=, =--webx-build DIR=,
-  =--webx-build-tests DIR=, =--webx-test-frontend DIR=,
-  =--webx-lint-frontend DIR=, and =--webx-test-browser DIR=.
+  =--webx-build-tests DIR=, =--webx-test-frontend-browser DIR=,
+  =--webx-test-frontend DIR=, =--webx-lint-frontend DIR=, and
+  =--webx-test-browser DIR=.
 
-Frontend unit tests are authored in =test/frontend/*.test.eli=, compiled and
-staged into =assets/test-dist/= by =webx-build-frontend-tests=, and executed
-with =node --test=. =builder= is an optional development/validation dependency
-and is not required for runtime serving or pure-Emacs frontend builds.
+Frontend unit tests are authored in =test/frontend/*.test.eli= (or
+=*.test.mjs=), staged by =webx-build-frontend-tests= /
+=webx-build-stage-browser-tests=, and run either in headless Chromium via
+=webx-test-frontend-browser= (no Node.js required; shims compile on demand
+from =testing/*.eli=) or locally with =node --test= (or ad-hoc =bun test=)
+via =webx-test-frontend=. =builder= is an optional development/validation
+dependency and is not required for runtime serving or pure-Emacs frontend
+builds.
 
 * License
 :PROPERTIES:

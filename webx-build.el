@@ -85,6 +85,10 @@ or a hex-encoded SHA-256 string."
   "\\(?:\\b\\(?:import\\|export\\)\\b[^;\"']*?\\bfrom\\s-+\\|\\bimport\\s-*(\\|\\bimport\\s-+\\)[\"']\\(\\.[^\"']+\\)[\"']"
   "Regexp matching relative ESM import/re-export specifiers.")
 
+(defconst webx-build--node-specifier-regexp
+  "\\(\\(?:\\bfrom\\s-+\\|\\bimport\\s-*(\\s-*\\|\\bimport\\s-+\\)\\([\"']\\)\\)\\(node:test\\|node:assert/strict\\)\\2"
+  "Regexp matching exact `node:test' and `node:assert/strict' ESM imports.")
+
 (defun webx-build--emacs-executable ()
   "Return the path to the running Emacs binary."
   (expand-file-name invocation-name invocation-directory))
@@ -740,6 +744,124 @@ of staged `*.test.mjs' paths, or nil when no `.test.eli' suites exist."
               :use-cache nil))))
         (webx-build--stage-dist raw-dir dist-dir runtime-dir eli-root)
         (directory-files dist-dir t "\\.test\\.mjs\\'")))))
+
+(defun webx-build--rewrite-node-imports (file &optional test-shim-url assert-shim-url)
+  "Rewrite exact `node:test' and `node:assert/strict' imports in FILE.
+TEST-SHIM-URL defaults to \"/__webx_test/test-shim.mjs\" and ASSERT-SHIM-URL
+defaults to \"/__webx_test/assert-shim.mjs\".  Preserves line counts for
+Source Map v3 and leaves other files untouched."
+  (let ((test-url (or test-shim-url "/__webx_test/test-shim.mjs"))
+        (assert-url (or assert-shim-url "/__webx_test/assert-shim.mjs"))
+        (changed nil))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (goto-char (point-min))
+      (while (re-search-forward webx-build--node-specifier-regexp nil t)
+        (let* ((prefix (match-string 1))
+               (quote-ch (match-string 2))
+               (spec (match-string 3))
+               (target (if (string= spec "node:test") test-url assert-url)))
+          (replace-match (concat prefix target quote-ch) t t)
+          (setq changed t)))
+      (when changed
+        (write-region (point-min) (point-max) file nil 'silent)))
+    changed))
+
+(defun webx-build--copy-and-rewrite-tree (src-dir dst-dir &optional skip-subdirs)
+  "Copy files from SRC-DIR to DST-DIR and rewrite `node:*' imports in `.mjs'.
+Subdirectories listed in SKIP-SUBDIRS are copied verbatim without rewriting."
+  (let ((src (file-name-as-directory (expand-file-name src-dir)))
+        (dst (file-name-as-directory (expand-file-name dst-dir))))
+    (make-directory dst t)
+    (dolist (entry (directory-files src nil "\\`[^.]"))
+      (let ((src-path (expand-file-name entry src))
+            (dst-path (expand-file-name entry dst)))
+        (if (file-directory-p src-path)
+            (if (member entry skip-subdirs)
+                (copy-directory src-path dst-path t t t)
+              (webx-build--copy-and-rewrite-tree src-path dst-path skip-subdirs))
+          (copy-file src-path dst-path t)
+          (when (string-suffix-p ".mjs" entry)
+            (webx-build--rewrite-node-imports dst-path)))))))
+
+;;;###autoload
+(defun webx-build-browser-test-shims (out-dir)
+  "Compile and stage browser test runtime shims on demand into OUT-DIR.
+Compiles `testing/*.eli' from `webx.el' via the seed compiler without
+modifying `assets/dist/' or `eliscript.json'.  Returns OUT-DIR."
+  (let* ((testing-dir (expand-file-name "testing" webx-build--directory))
+         (eli-files (and (file-directory-p testing-dir)
+                         (directory-files testing-dir t "\\.eli\\'"))))
+    (unless eli-files
+      (error "Missing browser test shim sources in %s" testing-dir))
+    (let ((eli-root (webx-build-bootstrap))
+          (raw-dir (make-temp-file "webx-test-shims-raw-" t))
+          (target (expand-file-name out-dir)))
+      (unwind-protect
+          (progn
+            (webx-build--compile-seed-eval
+             webx-build--directory eli-root
+             `(progn
+                (require 'eliscript-project)
+                (eliscript-project-execute
+                 (eliscript-project-request-create
+                  :entries ',eli-files
+                  :root ,testing-dir
+                  :out-dir ,raw-dir
+                  :use-cache nil))))
+            (webx-build--stage-dist raw-dir target
+                                    (expand-file-name "runtime" eli-root)
+                                    eli-root)
+            target)
+        (when (file-exists-p raw-dir)
+          (delete-directory raw-dir t))))))
+
+;;;###autoload
+(defun webx-build-stage-browser-tests (directory stage-dir &optional skip-build)
+  "Stage browser-compatible unit tests for DIRECTORY under STAGE-DIR.
+Compiles `assets/dist/' unless SKIP-BUILD is non-nil.  Copies compiled
+`assets/test-dist/' and any `test/frontend/*.mjs' suites into STAGE-DIR and
+rewrites exact `node:test' / `node:assert/strict' imports in the copies so
+`assets/test-dist/' and `test/frontend/' remain untouched for `node --test'.
+Returns a plist with `:modules', `:dist-dir', `:test-dist-dir', and
+`:test-mjs-dir'."
+  (let* ((root (expand-file-name (or directory default-directory)))
+         (test-dir (expand-file-name "test/frontend" root))
+         (dist-dir (expand-file-name "assets/dist" root))
+         (stage (expand-file-name stage-dir))
+         (stage-test-dist (expand-file-name "test-dist" stage))
+         (stage-test-mjs (expand-file-name "test-mjs" stage))
+         (modules nil))
+    (unless (file-directory-p test-dir)
+      (user-error "Missing frontend test directory: %s" test-dir))
+    (let ((eli-files (directory-files test-dir t "\\.test\\.eli\\'"))
+          (mjs-files (directory-files test-dir t "\\.test\\.mjs\\'")))
+      (unless (or eli-files mjs-files)
+        (user-error "No *.test.eli or *.test.mjs files found in %s" test-dir))
+      (unless skip-build
+        (webx-build-frontend root))
+      (when eli-files
+        (webx-build-frontend-tests root)
+        (let ((src-test-dist (expand-file-name "assets/test-dist" root)))
+          (webx-build--copy-and-rewrite-tree src-test-dist stage-test-dist
+                                             '("runtime"))
+          (dolist (file (sort (directory-files stage-test-dist nil "\\.test\\.mjs\\'")
+                              #'string<))
+            (push (concat "/assets/test-dist/" file) modules))))
+      (when mjs-files
+        (make-directory stage-test-mjs t)
+        (dolist (entry (directory-files test-dir nil "\\.mjs\\'"))
+          (let ((src (expand-file-name entry test-dir))
+                (dst (expand-file-name entry stage-test-mjs)))
+            (copy-file src dst t)
+            (webx-build--rewrite-node-imports dst)))
+        (dolist (file (sort (directory-files stage-test-mjs nil "\\.test\\.mjs\\'")
+                            #'string<))
+          (push (concat "/test/frontend/" file) modules)))
+      (list :modules (nreverse modules)
+            :dist-dir dist-dir
+            :test-dist-dir (and eli-files stage-test-dist)
+            :test-mjs-dir (and mjs-files stage-test-mjs)))))
 
 ;;;###autoload
 (defun webx-test-frontend (&optional directory skip-build)

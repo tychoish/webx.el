@@ -14,6 +14,7 @@
 
 (require 'clix)
 (require 'webx-build)
+(require 'webx-test-browser)
 
 ;;;###autoload
 (register-clix-flag webx-build
@@ -52,6 +53,15 @@
   :flag "--webx-lint-frontend"
   :doc "Run optional Eliscript .eli lint rules in DIR."
   :action (princ (webx-lint-frontend clix-arg-webx-lint-frontend))
+  :final t)
+
+;;;###autoload
+(register-clix-flag webx-test-frontend-browser
+  :flag "--webx-test-frontend-browser"
+  :doc "Build and run frontend unit tests in DIR inside headless Chromium."
+  :action (progn
+            (princ (webx-test-frontend-browser clix-arg-webx-test-frontend-browser))
+            (terpri))
   :final t)
 
 ;;;###autoload
