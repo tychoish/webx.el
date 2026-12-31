@@ -58,18 +58,31 @@ jobs:
   frontend-test:
     runs-on: ubuntu-latest
     needs: frontend-build
-    timeout-minutes: 5
+    container: silex/emacs:30.2-ci
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+
+      - name: Install Chromium
+        run: |
+          apt-get update
+          apt-get install -y chromium
 
       - uses: actions/download-artifact@v4
         with:
           name: frontend-test-dist
           path: assets/test-dist
 
-      - uses: actions/setup-node@v4
+      - name: Install Emacs dependencies
+        uses: tychoish/elisp-ci@main
         with:
-          node-version: "24"
+          elpaish: true
+          cache-dir: .ci-elpa
 
-      - name: Run frontend unit tests
-        run: node --test assets/test-dist/*.test.mjs
+      - name: Run frontend unit tests in headless Chromium
+        run: |
+          emacs -Q --batch \
+            --eval "(setq package-user-dir \"$PWD/.ci-elpa\")" \
+            --eval "(package-initialize)" \
+            -L . \
+            --eval "(progn (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory nil t)) (terpri))"
