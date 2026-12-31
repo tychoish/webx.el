@@ -1,7 +1,8 @@
 (module webx.test.popup-menu
   (import "node:test" test)
   (import "../../assets/dist/popup-menu.mjs" createPopupMenu)
-  (import "./test-helper.eli" eq deepEq isNull makeDoc makeNode)
+  (import "webx:test-helper" eq deepEq isNull)
+  (import "./test-helper.eli" makeDoc makeNode)
 
   (defun makeFixture ()
     (let* ((doc (makeDoc))

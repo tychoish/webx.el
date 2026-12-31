@@ -1,7 +1,8 @@
 (module webx.test.tabs
   (import "node:test" describe test)
   (import "../../assets/dist/tabs.mjs" createTabs createViewTabStore)
-  (import "./test-helper.eli" eq deepEq makeDoc makeNode makeStorage makeThrowingStorageWindow)
+  (import "webx:test-helper" eq deepEq)
+  (import "./test-helper.eli" makeDoc makeNode makeStorage makeThrowingStorageWindow)
 
   (describe "webx.tabs"
     (lambda ()

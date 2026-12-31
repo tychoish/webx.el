@@ -2,7 +2,8 @@
   (import "node:test" describe test)
   (import "../../assets/dist/collapse.mjs"
           createCollapseStore cycleNextState cycleStateMeta effectiveCycleState)
-  (import "./test-helper.eli" eq makeStorage)
+  (import "webx:test-helper" eq)
+  (import "./test-helper.eli" makeStorage)
 
   (describe "webx.collapse"
     (lambda ()

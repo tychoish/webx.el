@@ -1,0 +1,43 @@
+(module webx.test.assertHelpers
+  (import "node:assert/strict" :default assert)
+
+  (defconst jsUndefined (js* "undefined"))
+
+  (defun eq (actual expected)
+    (js-call assert :strictEqual actual expected))
+
+  (defun notEq (actual expected)
+    (js-call assert :notStrictEqual actual expected))
+
+  (defun deepEq (actual expected)
+    (js-call assert :deepStrictEqual actual expected))
+
+  (defun ok (value)
+    (js-call assert :ok value))
+
+  (defun isNull (value)
+    (js-call assert :strictEqual value nil))
+
+  (defun isFalsy (value)
+    (js-call assert :ok (not value)))
+
+  (defun gt (a b)
+    (js-call assert :ok (> a b)))
+
+  (defun contains (arr value)
+    (js-call assert :ok (js-call arr :includes value)))
+
+  (defun throws (fn matcher)
+    (if (js* "matcher !== undefined")
+        (js-call assert :throws fn matcher)
+      (js-call assert :throws fn)))
+
+  (defun rejects (fn matcher)
+    (if (js* "matcher !== undefined")
+        (js-call assert :rejects fn matcher)
+      (js-call assert :rejects fn)))
+
+  (defun sleep (ms)
+    (new globalThis.Promise (lambda (resolve) (globalThis.setTimeout resolve ms))))
+
+  (export jsUndefined eq notEq deepEq ok isNull isFalsy gt contains throws rejects sleep))

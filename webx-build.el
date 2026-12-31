@@ -86,8 +86,8 @@ or a hex-encoded SHA-256 string."
   "Regexp matching relative ESM import/re-export specifiers.")
 
 (defconst webx-build--node-specifier-regexp
-  "\\(\\(?:\\bfrom\\s-+\\|\\bimport\\s-*(\\s-*\\|\\bimport\\s-+\\)\\([\"']\\)\\)\\(node:test\\|node:assert/strict\\)\\2"
-  "Regexp matching exact `node:test' and `node:assert/strict' ESM imports.")
+  "\\(\\(?:\\bfrom\\s-+\\|\\bimport\\s-*(\\s-*\\|\\bimport\\s-+\\)\\([\"']\\)\\)\\(node:test\\|node:assert/strict\\|webx:test-helper\\)\\2"
+  "Regexp matching `node:test', `node:assert/strict', and `webx:test-helper'.")
 
 (defun webx-build--emacs-executable ()
   "Return the path to the running Emacs binary."
@@ -716,12 +716,45 @@ a build stamp via `webx-build-stamp-file'."
                  dist-dir))
       dist-dir)))
 
+(defun webx-build--stage-assert-helpers (raw-dir eli-root)
+  "Compile `testing/assert-helpers.eli' into RAW-DIR when present."
+  (let ((helper-src (expand-file-name "testing/assert-helpers.eli"
+                                      webx-build--directory)))
+    (when (file-readable-p helper-src)
+      (webx-build--compile-seed-eval
+       webx-build--directory eli-root
+       `(progn
+          (require 'eliscript-project)
+          (eliscript-project-execute
+           (eliscript-project-request-create
+            :entries (list ,helper-src)
+            :root ,(file-name-directory helper-src)
+            :out-dir ,raw-dir
+            :use-cache nil)))))))
+
+(defun webx-build--rewrite-helper-imports (dir target-url)
+  "Rewrite exact `webx:test-helper' imports in DIR's `.mjs' files to TARGET-URL."
+  (dolist (file (directory-files dir t "\\.mjs\\'"))
+    (let ((changed nil))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (goto-char (point-min))
+        (while (re-search-forward
+                "\\(\\(?:\\bfrom\\s-+\\|\\bimport\\s-*(\\s-*\\|\\bimport\\s-+\\)\\([\"']\\)\\)webx:test-helper\\2"
+                nil t)
+          (replace-match (concat (match-string 1) target-url (match-string 2)) t t)
+          (setq changed t))
+        (when changed
+          (write-region (point-min) (point-max) file nil 'silent))))))
+
 ;;;###autoload
 (defun webx-build-frontend-tests (&optional directory)
   "Compile and stage `test/frontend/*.test.eli' in DIRECTORY.
 Outputs into `assets/test-dist/' (matching the depth of `test/frontend/' so
-relative `../../assets/dist/' imports resolve identically).  Returns the list
-of staged `*.test.mjs' paths, or nil when no `.test.eli' suites exist."
+relative `../../assets/dist/' imports resolve identically).  Compiles shared
+`testing/assert-helpers.eli' when present so `webx:test-helper' resolves
+under both `node --test' and headless Chromium.  Returns the list of staged
+`*.test.mjs' paths, or nil when no `.test.eli' suites exist."
   (interactive "DFrontend project directory: ")
   (let* ((root (expand-file-name (or directory default-directory)))
          (test-dir (expand-file-name "test/frontend" root))
@@ -742,16 +775,20 @@ of staged `*.test.mjs' paths, or nil when no `.test.eli' suites exist."
               :root ,test-dir
               :out-dir ,raw-dir
               :use-cache nil))))
+        (webx-build--stage-assert-helpers raw-dir eli-root)
         (webx-build--stage-dist raw-dir dist-dir runtime-dir eli-root)
+        (webx-build--rewrite-helper-imports dist-dir "./assert-helpers.mjs")
         (directory-files dist-dir t "\\.test\\.mjs\\'")))))
 
-(defun webx-build--rewrite-node-imports (file &optional test-shim-url assert-shim-url)
-  "Rewrite exact `node:test' and `node:assert/strict' imports in FILE.
-TEST-SHIM-URL defaults to \"/__webx_test/test-shim.mjs\" and ASSERT-SHIM-URL
-defaults to \"/__webx_test/assert-shim.mjs\".  Preserves line counts for
-Source Map v3 and leaves other files untouched."
+(defun webx-build--rewrite-node-imports (file &optional test-shim-url assert-shim-url helper-shim-url)
+  "Rewrite `node:test', `node:assert/strict', and `webx:test-helper' in FILE.
+TEST-SHIM-URL defaults to \"/__webx_test/test-shim.mjs\", ASSERT-SHIM-URL
+defaults to \"/__webx_test/assert-shim.mjs\", and HELPER-SHIM-URL defaults
+to \"/__webx_test/assert-helpers.mjs\".  Preserves line counts for Source
+Map v3 and leaves other files untouched."
   (let ((test-url (or test-shim-url "/__webx_test/test-shim.mjs"))
         (assert-url (or assert-shim-url "/__webx_test/assert-shim.mjs"))
+        (helper-url (or helper-shim-url "/__webx_test/assert-helpers.mjs"))
         (changed nil))
     (with-temp-buffer
       (insert-file-contents file)
@@ -760,7 +797,10 @@ Source Map v3 and leaves other files untouched."
         (let* ((prefix (match-string 1))
                (quote-ch (match-string 2))
                (spec (match-string 3))
-               (target (if (string= spec "node:test") test-url assert-url)))
+               (target (pcase spec
+                         ("node:test" test-url)
+                         ("node:assert/strict" assert-url)
+                         ("webx:test-helper" helper-url))))
           (replace-match (concat prefix target quote-ch) t t)
           (setq changed t)))
       (when changed

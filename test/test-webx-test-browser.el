@@ -100,6 +100,7 @@
          (src-rt (expand-file-name "runtime/rt.mjs" src))
          (original (concat "import assert from \"node:assert/strict\";\n"
                            "import { describe, test } from 'node:test';\n"
+                           "import { eq } from \"webx:test-helper\";\n"
                            "const literal = \"node:test\";\n"
                            "export const ok = () => assert.ok(literal);\n")))
     (unwind-protect
@@ -120,6 +121,7 @@
               (let ((text (buffer-string)))
                 (should (string-match-p "\"/__webx_test/assert-shim\\.mjs\"" text))
                 (should (string-match-p "'/__webx_test/test-shim\\.mjs'" text))
+                (should (string-match-p "\"/__webx_test/assert-helpers\\.mjs\"" text))
                 (should (string-match-p "const literal = \"node:test\";" text))))
             (with-temp-buffer
               (insert-file-contents dst-rt)

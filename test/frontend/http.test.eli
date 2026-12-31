@@ -2,7 +2,7 @@
   (import "node:test" afterEach describe test)
   (import "../../assets/dist/http.mjs"
           fetchJson postJson deleteJson readQueryParam updateQueryParams)
-  (import "./test-helper.eli" eq deepEq isNull rejects)
+  (import "webx:test-helper" eq deepEq isNull rejects)
 
   (defconst origFetch (get (js* "globalThis") :fetch))
 

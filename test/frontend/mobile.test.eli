@@ -3,7 +3,8 @@
   (import "../../assets/dist/mobile.mjs"
           initDisplayMenu initMobileShell installKeyboardInset
           isMobileViewport selectTabState setTheme)
-  (import "./test-helper.eli" eq deepEq isNull makeNode)
+  (import "webx:test-helper" eq deepEq isNull)
+  (import "./test-helper.eli" makeNode)
 
   (defun makeViewport (height offsetTop)
     (let ((listeners (js-object))

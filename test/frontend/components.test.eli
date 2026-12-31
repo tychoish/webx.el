@@ -5,7 +5,8 @@
   (import "../../assets/dist/command-menu.mjs" createCommandMenu)
   (import "../../assets/dist/presentation.mjs" renderBreadcrumbs renderMetadata)
   (import "../../assets/dist/tabs.mjs" createTabs)
-  (import "./test-helper.eli" eq deepEq isFalsy isNull jsUndefined makeDoc makeNode makeStorage makeThrowingStorageWindow)
+  (import "webx:test-helper" eq deepEq isFalsy isNull jsUndefined)
+  (import "./test-helper.eli" makeDoc makeNode makeStorage makeThrowingStorageWindow)
 
   (test "metadata cache validates schema, version and freshness without storing bodies itself"
     (lambda ()
