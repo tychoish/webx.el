@@ -19,6 +19,7 @@
 
 (require 'cl-lib)
 (require 'ert)
+(require 'package)
 (require 'seq)
 (require 'subr-x)
 
@@ -40,11 +41,12 @@
 
 (defun webx-test-cdp-assert-sigpipe-ignored (&optional fixture-path)
   "Signal an error unless SIGPIPE is ignored in batch mode.
-FIXTURE-PATH names the script in the diagnostic message."
+FIXTURE-PATH names the caller in the diagnostic message."
   (when (and noninteractive (not (webx-test-cdp-sigpipe-ignored-p)))
-    (error "%s requires SIGPIPE ignored; launch with `emacs -Q --fg-daemon=<name> -l %s'"
-           (or fixture-path "fixture")
-           (or fixture-path "scripts/browser-fixture.el"))))
+    (if fixture-path
+        (error "%s requires SIGPIPE ignored; launch with `emacs -Q --fg-daemon=<name> -l %s'"
+               fixture-path fixture-path)
+      (error "CDP fixture requires SIGPIPE ignored; launch with `emacs -Q --fg-daemon=<name>'"))))
 
 (defun webx-test-cdp-chrome-available-p ()
   "Return non-nil when `cdp' is loadable and Chromium is executable."
@@ -70,50 +72,116 @@ ENV-PREFIX defaults to \"WEBX_TEST\" and names `<PREFIX>_PORT' and
       (while t
         (accept-process-output nil 0.05)))))
 
-(defun webx-test-cdp--fixture-load-path-args (project-root)
+(cl-defun webx-test-cdp-fixture-run
+    (setup-fn &key (env-prefix "WEBX_TEST") fixture-path root load-file requires)
+  "Bootstrap an isolated fixture daemon, call SETUP-FN, and serve HTTP.
+Initializes packages from `<ENV-PREFIX>_PACKAGE_DIRECTORY' when set (or
+when packages are not yet initialized), adds ROOT to `load-path' if not
+already present, asserts SIGPIPE is ignored in batch mode, optionally
+loads LOAD-FILE, requires each feature in REQUIRES, validates
+`<ENV-PREFIX>_DIRECTORY' is non-empty, calls SETUP-FN with that
+directory, and invokes `webx-test-cdp-fixture-serve'.  FIXTURE-PATH
+names the caller in diagnostics (defaulting to LOAD-FILE)."
+  (let* ((pkg-dir (getenv (concat env-prefix "_PACKAGE_DIRECTORY")))
+         (custom-pkg-dir-p (and pkg-dir (not (string-empty-p pkg-dir)))))
+    (when custom-pkg-dir-p
+      (setq package-user-dir pkg-dir))
+    (when (or custom-pkg-dir-p (not package--initialized))
+      (package-initialize)))
+  (when root
+    (let ((dir (directory-file-name (expand-file-name root))))
+      (unless (member dir load-path)
+        (add-to-list 'load-path dir))))
+  (webx-test-cdp-assert-sigpipe-ignored (or fixture-path load-file))
+  (when load-file
+    (load (expand-file-name load-file) nil t))
+  (dolist (feature requires)
+    (require feature))
+  (let ((directory (getenv (concat env-prefix "_DIRECTORY"))))
+    (unless (and directory (not (string-empty-p directory)))
+      (error "%s_DIRECTORY must be set" env-prefix))
+    (funcall setup-fn directory)
+    (webx-test-cdp-fixture-serve env-prefix)))
+
+(defun webx-test-cdp--fixture-load-path-args (project-root &optional extra-libs)
   "Return `-L' CLI arguments for the fixture daemon serving PROJECT-ROOT.
-Forwards the directory containing `webx-test-cdp' so consumer fixture
-scripts do not hardcode developer checkout paths."
+Forwards the directory containing `webx-test-cdp' and any libraries in
+EXTRA-LIBS so consumer fixture suites do not hardcode checkout paths."
   (let ((dirs (list project-root)))
-    (when-let* ((lib (locate-library "webx-test-cdp")))
-      (push (file-name-directory lib) dirs))
+    (dolist (name (cons "webx-test-cdp" extra-libs))
+      (when-let* ((lib (locate-library name)))
+        (push (file-name-directory lib) dirs)))
     (seq-mapcat (lambda (d) (list "-L" (directory-file-name d)))
                 (seq-uniq (delq nil dirs)))))
 
+(defun webx-test-cdp--fixture-daemon-spec (project-root fixture setup-fn requires env-prefix)
+  "Resolve `(SCRIPT EXTRA-LIBS DAEMON-ARGS)' for a fixture daemon.
+When SETUP-FN is a symbol, resolves SCRIPT from FIXTURE or `symbol-file'
+and passes an `--eval' invocation of `webx-test-cdp-fixture-run'."
+  (when (and setup-fn (not (symbolp setup-fn)))
+    (error "SETUP-FN must be a symbol: %S" setup-fn))
+  (let ((fixture-script
+         (cond
+          (fixture fixture)
+          (setup-fn (or (symbol-file setup-fn 'defun)
+                        (error "Cannot locate source file for :setup-fn %S" setup-fn)))
+          (t (error "Either :setup-fn or :fixture must be provided")))))
+    (if setup-fn
+        (list fixture-script
+              '("cdp" "websocket")
+              (list "--eval"
+                    (prin1-to-string
+                     `(progn
+                        (require 'webx-test-cdp)
+                        (webx-test-cdp-fixture-run
+                         ',setup-fn
+                         :env-prefix ,env-prefix
+                         :fixture-path ,fixture-script
+                         :root ,project-root
+                         :load-file ,(expand-file-name fixture-script project-root)
+                         :requires ',requires)))))
+      (list fixture-script nil (list "-l" fixture-script)))))
+
 (cl-defun webx-test-cdp-call-with-fixture
-    (body-fn &key root fixture (prefix "") (env-prefix "WEBX_TEST")
-             (daemon-prefix "webx-cdp") (timeout 15.0))
+    (body-fn &key root fixture setup-fn requires (prefix "")
+             (env-prefix "WEBX_TEST") (daemon-prefix "webx-cdp") (timeout 15.0))
   "Start an owned `--fg-daemon' fixture server, launch CDP, and call BODY-FN.
-BODY-FN receives `(TR BASE ORIGIN)'.  ROOT defaults to `default-directory'
-and FIXTURE defaults to \"scripts/browser-fixture.el\".  ENV-PREFIX names
-`<PREFIX>_DIRECTORY' and `<PREFIX>_READY' environment variables passed to
-the fixture daemon.  BASE concatenates ORIGIN and PREFIX.  TIMEOUT bounds
-readiness waiting in seconds."
+BODY-FN receives `(TR BASE ORIGIN)'.  ROOT defaults to `default-directory'.
+When SETUP-FN is a symbol, the fixture daemon loads FIXTURE (defaulting
+to `(symbol-file SETUP-FN \\='defun)'), requires REQUIRES, calls SETUP-FN
+with `<ENV-PREFIX>_DIRECTORY', and serves HTTP via
+`webx-test-cdp-fixture-run'.  Otherwise FIXTURE must be provided and is
+loaded directly with `-l'.
+ENV-PREFIX names `<PREFIX>_DIRECTORY' and `<PREFIX>_READY' environment
+variables passed to the fixture daemon.  BASE concatenates ORIGIN and
+PREFIX.  TIMEOUT bounds readiness waiting in seconds."
   (require 'cdp)
-  (let* ((project-root (expand-file-name (or root default-directory)))
-         (fixture-script (or fixture "scripts/browser-fixture.el"))
-         (dir (make-temp-file (concat daemon-prefix "-") t))
-         (ready (concat dir "-ready"))
-         (daemon-name (format "%s-%d-%d" daemon-prefix (emacs-pid) (random 1000000)))
-         (stderr-buf (generate-new-buffer (format " *%s-srv*" daemon-prefix)))
-         (default-directory project-root)
-         (process-environment
-          (append (list (format "%s_DIRECTORY=%s" env-prefix dir)
-                        (format "%s_READY=%s" env-prefix ready)
-                        (concat "XDG_RUNTIME_DIR=" dir))
-                  process-environment))
-         (proc (make-process
-                :name (concat daemon-prefix "-fixture")
-                :command (append (list "emacs" "-Q"
-                                       (concat "--fg-daemon=" daemon-name))
-                                 (webx-test-cdp--fixture-load-path-args
-                                  project-root)
-                                 (list "-l" fixture-script))
-                :buffer nil
-                :stderr stderr-buf
-                :connection-type 'pipe
-                :noquery t))
-         (tr nil))
+  (pcase-let* ((project-root (expand-file-name (or root default-directory)))
+               (`(,_fixture-script ,extra-libs ,daemon-args)
+                (webx-test-cdp--fixture-daemon-spec
+                 project-root fixture setup-fn requires env-prefix))
+               (dir (make-temp-file (concat daemon-prefix "-") t))
+               (ready (concat dir "-ready"))
+               (daemon-name (format "%s-%d-%d" daemon-prefix (emacs-pid) (random 1000000)))
+               (stderr-buf (generate-new-buffer (format " *%s-srv*" daemon-prefix)))
+               (default-directory project-root)
+               (process-environment
+                (append (list (format "%s_DIRECTORY=%s" env-prefix dir)
+                              (format "%s_READY=%s" env-prefix ready)
+                              (concat "XDG_RUNTIME_DIR=" dir))
+                        process-environment))
+               (proc (make-process
+                      :name (concat daemon-prefix "-fixture")
+                      :command (append (list "emacs" "-Q"
+                                             (concat "--fg-daemon=" daemon-name))
+                                       (webx-test-cdp--fixture-load-path-args
+                                        project-root extra-libs)
+                                       daemon-args)
+                      :buffer nil
+                      :stderr stderr-buf
+                      :connection-type 'pipe
+                      :noquery t))
+               (tr nil))
     (unwind-protect
         (progn
           (let ((deadline (+ (float-time) timeout)))
