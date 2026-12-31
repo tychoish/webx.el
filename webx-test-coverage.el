@@ -67,6 +67,22 @@
           (push signed values))))
     (nreverse values)))
 
+(defun webx-test-coverage--apply-mapping-segment (seg-str gen-col state)
+  "Decode SEG-STR, update GEN-COL and STATE, and return segment or nil.
+Returns `(NEW-GEN-COL . DECODED-SEGMENT-OR-NIL)'."
+  (if-let* ((fields (and (not (string-empty-p seg-str))
+                         (webx-test-coverage--decode-vlq-segment seg-str))))
+      (let ((next-col (+ gen-col (car fields))))
+        (if (< (length fields) 4)
+            (cons next-col nil)
+          (pcase-let ((`(,_ ,dsrc ,dline ,dcol) fields))
+            (aset state 0 (+ (aref state 0) dsrc))
+            (aset state 1 (+ (aref state 1) dline))
+            (aset state 2 (+ (aref state 2) dcol))
+            (cons next-col
+                  (list next-col (aref state 0) (aref state 1) (aref state 2))))))
+    (cons gen-col nil)))
+
 (defun webx-test-coverage--decode-mapping-line (line-str state)
   "Decode one Source Map v3 LINE-STR using running STATE vector.
 STATE is `[SRC-IDX ORIG-LINE ORIG-COL]'; mutated in place across lines.
@@ -75,16 +91,12 @@ Returns segments sorted by generated column."
         (segs nil))
     (unless (string-empty-p line-str)
       (dolist (seg-str (split-string line-str ","))
-        (when-let* ((fields (and (not (string-empty-p seg-str))
-                                 (webx-test-coverage--decode-vlq-segment seg-str))))
-          (setq gen-col (+ gen-col (car fields)))
-          (when (>= (length fields) 4)
-            (pcase-let ((`(,_ ,dsrc ,dline ,dcol) fields))
-              (aset state 0 (+ (aref state 0) dsrc))
-              (aset state 1 (+ (aref state 1) dline))
-              (aset state 2 (+ (aref state 2) dcol))
-              (push (list gen-col (aref state 0) (aref state 1) (aref state 2))
-                    segs))))))
+        (pcase-let ((`(,next-col . ,seg)
+                     (webx-test-coverage--apply-mapping-segment
+                      seg-str gen-col state)))
+          (setq gen-col next-col)
+          (when seg
+            (push seg segs)))))
     (sort segs (lambda (a b) (< (car a) (car b))))))
 
 (defun webx-test-coverage-parse-source-map (source-map)
@@ -157,9 +169,9 @@ Per V8 `ScriptCoverage' semantics, the innermost range covering a UTF-16
 offset determines its hit count."
   (let ((sorted (sort (webx-test-coverage--collect-ranges functions)
                       (lambda (a b)
-                        (if (= (nth 0 a) (nth 0 b))
-                            (> (nth 3 a) (nth 3 b))
-                          (< (nth 0 a) (nth 0 b))))))
+                        (pcase-let ((`(,sa ,_ea ,_ca ,la) a)
+                                    (`(,sb ,_eb ,_cb ,lb) b))
+                          (if (= sa sb) (> la lb) (< sa sb))))))
         (stack nil)
         (pos 0)
         (out nil))
@@ -195,26 +207,28 @@ offset determines its hit count."
   (seq-some (lambda (seg) (string-match-p (regexp-quote seg) path))
             webx-test-coverage--excluded-segments))
 
+(defun webx-test-coverage--match-url-entry (path key)
+  "Return relative path suffix when URL PATH matches URL-map KEY."
+  (cond
+   ((and (consp key) (eq (car key) :regexp))
+    (when (string-match (cdr key) path)
+      (match-string 1 path)))
+   ((and (stringp key) (string-prefix-p key path))
+    (string-remove-prefix key path))))
+
 (defun webx-test-coverage--lookup-url-disk-path (path url-map)
   "Return readable `.mjs' path for URL PATH under URL-MAP if `.map' exists.
 Each entry in URL-MAP is `(PREFIX . DIR)' where PREFIX is a literal path
 prefix string or `(:regexp . REGEXP)' capturing the relative path in
 group 1."
   (seq-some (lambda (entry)
-              (let ((key (car entry))
-                    (dir (cdr entry)))
-                (when dir
-                  (let ((rel (cond
-                              ((and (consp key) (eq (car key) :regexp))
-                               (when (string-match (cdr key) path)
-                                 (match-string 1 path)))
-                              ((and (stringp key) (string-prefix-p key path))
-                               (string-remove-prefix key path)))))
-                    (when rel
-                      (let ((mjs (expand-file-name rel dir)))
-                        (and (file-readable-p mjs)
-                             (file-readable-p (concat mjs ".map"))
-                             mjs)))))))
+              (when-let* ((dir (cdr entry))
+                          (rel (webx-test-coverage--match-url-entry
+                                path (car entry)))
+                          (mjs (expand-file-name rel dir)))
+                (and (file-readable-p mjs)
+                     (file-readable-p (concat mjs ".map"))
+                     mjs)))
             url-map))
 
 (defun webx-test-coverage-resolve-url (url url-map)
@@ -264,6 +278,16 @@ MODE is `max' (default) to keep the highest hit count, or `sum' to add."
              ((eq mode 'sum) (+ prev count))
              (t (max prev count)))))))
 
+(defun webx-test-coverage--lookup-interval (flat offset)
+  "Advance sorted interval list FLAT to OFFSET and return `(REST . COUNT)'."
+  (while (and flat (<= (cadr (car flat)) offset))
+    (setq flat (cdr flat)))
+  (let ((count (if flat
+                   (pcase-let ((`(,s ,e ,c) (car flat)))
+                     (if (and (<= s offset) (< offset e)) c 0))
+                 0)))
+    (cons flat count)))
+
 (defun webx-test-coverage--map-script
     (table js-text source-map map-dir functions project-root only-frontend)
   "Map V8 FUNCTIONS coverage for JS-TEXT via SOURCE-MAP into TABLE.
@@ -284,24 +308,19 @@ Resolves source paths against MAP-DIR and PROJECT-ROOT, filtering to
          (gen-line-count (min (length lines) (length line-starts)))
          (gen-line 0))
     (while (< gen-line gen-line-count)
-      (let ((base-off (aref line-starts gen-line))
-            (segs (aref lines gen-line)))
-        (dolist (seg segs)
+      (let ((base-off (aref line-starts gen-line)))
+        (dolist (seg (aref lines gen-line))
           (pcase-let* ((`(,gen-col ,src-idx ,orig-line ,_orig-col) seg)
                        (rel-file (and (>= src-idx 0)
                                       (< src-idx (length norm-sources))
                                       (aref norm-sources src-idx))))
             (when rel-file
-              (let ((off (+ base-off gen-col)))
-                (while (and flat (<= (nth 1 (car flat)) off))
-                  (setq flat (cdr flat)))
-                (let ((count (if (and flat
-                                      (<= (nth 0 (car flat)) off)
-                                      (< off (nth 1 (car flat))))
-                                 (nth 2 (car flat))
-                               0)))
-                  (webx-test-coverage--record-hit
-                   table rel-file (1+ orig-line) count 'max)))))))
+              (pcase-let ((`(,rest . ,count)
+                           (webx-test-coverage--lookup-interval
+                            flat (+ base-off gen-col))))
+                (setq flat rest)
+                (webx-test-coverage--record-hit
+                 table rel-file (1+ orig-line) count 'max))))))
       (setq gen-line (1+ gen-line)))
     table))
 
@@ -366,9 +385,9 @@ normalized relative to PROJECT-ROOT.  When ONLY-FRONTEND is non-nil
        ((string-prefix-p "SF:" line)
         (setq current-file (substring line 3)))
        ((and current-file (string-prefix-p "DA:" line))
-        (let* ((parts (split-string (substring line 3) ","))
-               (ln (string-to-number (nth 0 parts)))
-               (hits (string-to-number (or (nth 1 parts) "0"))))
+        (pcase-let* ((`(,ln-str ,hits-str) (split-string (substring line 3) ","))
+                     (ln (string-to-number (or ln-str "0")))
+                     (hits (string-to-number (or hits-str "0"))))
           (when (> ln 0)
             (webx-test-coverage--record-hit
              table current-file ln hits 'sum))))
