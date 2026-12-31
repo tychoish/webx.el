@@ -27,6 +27,7 @@ function createShellState(initialSession) {
     let transcript = [];
     let history = [];
     let historyPos = -1;
+    let draft = "";
     let completions = [];
     let prompt = "> ";
     let status = "ready";
@@ -60,21 +61,36 @@ function createShellState(initialSession) {
       if ((__eliscript_truthy(line) && !((line === "")))) {
         (history)["push"](line);
       }
-      return ((historyPos = -1));
-    }), "prevHistory": (() => {
+      ((historyPos = -1));
+      return ((draft = ""));
+    }), "prevHistory": ((current) => {
       if ((((history) ?? []).length === 0)) {
-        return "";
+        if (__eliscript_truthy(current !== undefined)) {
+          return current;
+        } else {
+          return draft;
+        }
       } else {
-        ((historyPos = (__eliscript_numeric_relation("<", historyPos, 0) ? __eliscript_numeric_decrement(((history) ?? []).length) : (globalThis.Math)["max"](0, __eliscript_numeric_decrement(historyPos)))));
+        if (__eliscript_numeric_relation("<", historyPos, 0)) {
+          if (__eliscript_truthy(current !== undefined)) {
+            ((draft = current));
+          }
+          ((historyPos = ((history) ?? []).length));
+        }
+        ((historyPos = (globalThis.Math)["max"](0, __eliscript_numeric_decrement(historyPos))));
         return (history)[historyPos];
       }
-    }), "nextHistory": (() => {
-      if (((((history) ?? []).length === 0) || __eliscript_numeric_relation("<", historyPos, 0))) {
-        return "";
+    }), "nextHistory": ((current) => {
+      if (__eliscript_numeric_relation("<", historyPos, 0)) {
+        if (__eliscript_truthy(current !== undefined)) {
+          return current;
+        } else {
+          return draft;
+        }
       } else {
         if (__eliscript_numeric_relation(">=", (historyPos + 1), ((history) ?? []).length)) {
           ((historyPos = -1));
-          return "";
+          return draft;
         } else {
           ((historyPos = (historyPos + 1)));
           return (history)[historyPos];
@@ -123,11 +139,11 @@ function mountShell(formEl, transcriptEl, wsClient, state) {
           let key = (ev)["key"];
           if ((key === "ArrowUp")) {
             (ev)["preventDefault"]();
-            return ((inputEl)["value"] = (state)["prevHistory"]());
+            return ((inputEl)["value"] = (state)["prevHistory"]((inputEl)["value"]));
           } else {
             if ((key === "ArrowDown")) {
               (ev)["preventDefault"]();
-              return ((inputEl)["value"] = (state)["nextHistory"]());
+              return ((inputEl)["value"] = (state)["nextHistory"]((inputEl)["value"]));
             } else {
               return null;
             }
