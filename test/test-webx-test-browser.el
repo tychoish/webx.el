@@ -315,7 +315,7 @@ test(\"never resolves\", () => new Promise(() => {}));
 
 (ert-deftest webx-test-browser-runs-webx-frontend-suites ()
   (skip-unless (test-wtb--chrome-available-p))
-  (let ((report (webx-test-frontend-browser test-wtb--root nil t)))
+  (let ((report (webx-test-frontend-browser test-wtb--root :skip-build t)))
     (should (string-match-p "46/46 passed, 0 failed" report))))
 
 (provide 'test-webx-test-browser)

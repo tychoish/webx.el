@@ -326,7 +326,7 @@ Returns a plist `(:status done|error|exit|timeout :payload VAL :stderr STR)'."
     (display-buffer buf)))
 
 ;;;###autoload
-(defun webx-test-frontend-browser (&optional directory timeout-seconds skip-build)
+(cl-defun webx-test-frontend-browser (&optional directory &key timeout-seconds skip-build)
   "Run frontend unit tests in DIRECTORY inside headless Chromium.
 Compiles browser test shims on demand, stages browser-rewritten test copies
 without mutating `assets/test-dist/', serves them via an ephemeral loopback
@@ -335,8 +335,7 @@ Node.js or Playwright).  TIMEOUT-SECONDS defaults to
 `webx-test-browser-timeout'.  Skips rebuilding `assets/dist/' when
 SKIP-BUILD is non-nil."
   (interactive (list (read-directory-name "Frontend project directory: ")
-                     nil
-                     current-prefix-arg))
+                     :skip-build current-prefix-arg))
   (let* ((root (expand-file-name (or directory default-directory)))
          (timeout (or timeout-seconds webx-test-browser-timeout))
          (chrome (webx-test-browser--find-chrome))
