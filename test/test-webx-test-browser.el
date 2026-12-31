@@ -1,11 +1,11 @@
 ;;; test-webx-test-browser.el --- Tests for webx-test-browser -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;;; Commentary:
-;; Tests for on-demand shim compilation, node:* import rewriting, token
-;; authentication, path traversal guards, real Chromium execution of
-;; `webx.el' frontend suites, assert/test shim edge cases, and failure
-;; modes (assertion failure, rejected async test, import error, empty
-;; manifest, timeout cleanup).
+;; Tests for on-demand shim compilation, node:* import rewriting, path
+;; traversal guards, real Chromium CDP execution of `webx.el' frontend
+;; suites, LCOV coverage emission, assert/test shim edge cases, and
+;; failure modes (assertion failure, rejected async test, import error,
+;; empty module list, timeout).
 
 ;;; Code:
 
@@ -30,66 +30,21 @@
     (insert-file-contents file)
     (count-lines (point-min) (point-max))))
 
-(defun test-wtb--chrome-available-p ()
-  "Return non-nil when a Chromium executable is available."
-  (condition-case nil
-      (webx-test-browser--find-chrome)
-    (user-error nil)))
-
-(defun test-wtb--http (method url &optional headers body)
-  "Perform a synchronous HTTP request and return (STATUS . BODY)."
-  (let* ((url-request-method method)
-         (url-show-status nil)
-         (url-request-extra-headers headers)
-         (url-request-data (when body (encode-coding-string body 'utf-8)))
-         (buf (url-retrieve-synchronously url t t 5)))
-    (should buf)
-    (unwind-protect
-        (with-current-buffer buf
-          (goto-char (point-min))
-          (let ((status (when (looking-at "HTTP/[0-9.]+ \\([0-9]+\\)")
-                          (string-to-number (match-string 1)))))
-            (re-search-forward "\r?\n\r?\n" nil 'move)
-            (cons status (buffer-substring-no-properties (point) (point-max)))))
-      (when (buffer-live-p buf)
-        (kill-buffer buf)))))
-
-(defun test-wtb--write-fixture-project (dir files)
-  "Write FILES alist of (REL-PATH . CONTENT) under DIR."
-  (dolist (entry files)
-    (let ((path (expand-file-name (car entry) dir)))
-      (make-directory (file-name-directory path) t)
-      (with-temp-file path
-        (insert (cdr entry))))))
-
-(defun test-wtb--with-shims (fn)
-  "Compile browser test shims into a temp dir and call FN with the dir."
-  (let ((shim-dir (make-temp-file "webx-test-shims-ert-" t)))
-    (unwind-protect
-        (progn
-          (webx-build-browser-test-shims shim-dir)
-          (funcall fn shim-dir))
-      (webx-test-browser--remove-dir shim-dir))))
-
 (defun test-wtb--run-fixture-mjs (modules fixture-dir &optional timeout)
-  "Run MODULES from FIXTURE-DIR in Chromium and return the session outcome."
-  (let ((stage-dir (make-temp-file "webx-test-fixture-stage-" t))
-        (chrome (webx-test-browser--find-chrome))
-        (token (webx-test-browser--generate-token)))
+  "Run MODULES from FIXTURE-DIR in Chromium via CDP and return outcome."
+  (let ((stage-dir (make-temp-file "webx-test-fixture-stage-" t)))
     (unwind-protect
         (progn
           (webx-build--copy-and-rewrite-tree fixture-dir stage-dir)
           (test-wtb--with-shims
            (lambda (shim-dir)
-             (webx-test-browser--run-session
-              (list :token token
-                    :modules modules
+             (webx-test-browser--run-cdp-session
+              (list :modules modules
                     :shim-dir shim-dir
                     :dist-dir nil
                     :test-dist-dir nil
                     :test-mjs-dir stage-dir)
-              (or timeout 15)
-              chrome))))
+              (or timeout 15)))))
       (webx-test-browser--remove-dir stage-dir))))
 
 (ert-deftest webx-test-browser-rewrite-preserves-lines-and-source ()
@@ -128,11 +83,45 @@
               (should (string-match-p "import \"node:test\";" (buffer-string))))))
       (delete-directory tmp t))))
 
-(ert-deftest webx-test-browser-token-and-traversal-guards ()
+(defun test-wtb--http (method url &optional headers body)
+  "Perform a synchronous HTTP request and return (STATUS . BODY)."
+  (let* ((url-request-method method)
+         (url-show-status nil)
+         (url-request-extra-headers headers)
+         (url-request-data (when body (encode-coding-string body 'utf-8)))
+         (buf (url-retrieve-synchronously url t t 5)))
+    (should buf)
+    (unwind-protect
+        (with-current-buffer buf
+          (goto-char (point-min))
+          (let ((status (when (looking-at "HTTP/[0-9.]+ \\([0-9]+\\)")
+                          (string-to-number (match-string 1)))))
+            (re-search-forward "\r?\n\r?\n" nil 'move)
+            (cons status (buffer-substring-no-properties (point) (point-max)))))
+      (when (buffer-live-p buf)
+        (kill-buffer buf)))))
+
+(defun test-wtb--write-fixture-project (dir files)
+  "Write FILES alist of (REL-PATH . CONTENT) under DIR."
+  (dolist (entry files)
+    (let ((path (expand-file-name (car entry) dir)))
+      (make-directory (file-name-directory path) t)
+      (with-temp-file path
+        (insert (cdr entry))))))
+
+(defun test-wtb--with-shims (fn)
+  "Compile browser test shims into a temp dir and call FN with the dir."
+  (let ((shim-dir (make-temp-file "webx-test-shims-ert-" t)))
+    (unwind-protect
+        (progn
+          (webx-build-browser-test-shims shim-dir)
+          (funcall fn shim-dir))
+      (webx-test-browser--remove-dir shim-dir))))
+
+(ert-deftest webx-test-browser-static-traversal-guards ()
   (let* ((tmp (make-temp-file "webx-guard-" t))
          (shim-dir (expand-file-name "shims" tmp))
          (secret (expand-file-name "secret.txt" tmp))
-         (done-called nil)
          (server nil))
     (unwind-protect
         (progn
@@ -146,38 +135,10 @@
                 (webx-server-start
                  :host "127.0.0.1"
                  :port 0
-                 :routes (webx-test-browser--make-routes
-                          (list :token "secret-token"
-                                :modules '("/test/frontend/a.test.mjs")
-                                :shim-dir shim-dir
-                                :on-done (lambda (_d) (setq done-called t))
-                                :on-error #'ignore))))
+                 :routes (webx-test-browser--make-static-routes
+                          (list :modules '("/test/frontend/a.test.mjs")
+                                :shim-dir shim-dir))))
           (let ((base (format "http://127.0.0.1:%d" (webx-server-port server))))
-            ;; Missing token -> 403
-            (should (= 403 (car (test-wtb--http
-                                 "POST" (concat base "/__webx_test/done")
-                                 '(("Content-Type" . "application/json"))
-                                 "{\"ok\":true}"))))
-            ;; Wrong token -> 403
-            (should (= 403 (car (test-wtb--http
-                                 "POST" (concat base "/__webx_test/error")
-                                 '(("Content-Type" . "application/json")
-                                   ("X-Webx-Test-Token" . "wrong"))
-                                 "{\"message\":\"boom\"}"))))
-            (should-not done-called)
-            ;; Invalid JSON with valid token -> 400
-            (should (= 400 (car (test-wtb--http
-                                 "POST" (concat base "/__webx_test/done")
-                                 '(("Content-Type" . "application/json")
-                                   ("X-Webx-Test-Token" . "secret-token"))
-                                 "{bad"))))
-            ;; Valid token + JSON -> 200
-            (should (= 200 (car (test-wtb--http
-                                 "POST" (concat base "/__webx_test/done")
-                                 '(("Content-Type" . "application/json")
-                                   ("X-Webx-Test-Token" . "secret-token"))
-                                 "{\"ok\":true,\"total\":1}"))))
-            (should done-called)
             ;; Traversal and symlink escape rejected
             (should (memq (car (test-wtb--http
                                 "GET" (concat base "/__webx_test/../secret.txt")))
@@ -185,7 +146,7 @@
             (should (memq (car (test-wtb--http
                                 "GET" (concat base "/__webx_test/escape.mjs")))
                           '(403 404)))
-            ;; Valid static file served as text/javascript
+            ;; Valid static file served
             (let ((ok-resp (test-wtb--http "GET" (concat base "/__webx_test/ok.mjs"))))
               (should (= 200 (car ok-resp)))
               (should (string-match-p "export const ok = true;" (cdr ok-resp))))))
@@ -193,7 +154,7 @@
       (delete-directory tmp t))))
 
 (ert-deftest webx-test-browser-shims-edge-cases-in-chromium ()
-  (skip-unless (test-wtb--chrome-available-p))
+  (skip-unless (webx-test-cdp-chrome-available-p))
   (let ((dir (make-temp-file "webx-shim-edges-" t)))
     (unwind-protect
         (progn
@@ -257,7 +218,7 @@ describe(\"outer\", () => {
       (delete-directory dir t))))
 
 (ert-deftest webx-test-browser-failure-modes-in-chromium ()
-  (skip-unless (test-wtb--chrome-available-p))
+  (skip-unless (webx-test-cdp-chrome-available-p))
   ;; 1. Assertion failure + rejected async test
   (let ((dir (make-temp-file "webx-fail-assert-" t)))
     (unwind-protect
@@ -285,22 +246,21 @@ test(\"bad async\", async () => { throw new Error(\"async boom\"); });
            dir
            '(("bad.test.mjs" . "import \"/does-not-exist.mjs\";\n")))
           (let* ((outcome (test-wtb--run-fixture-mjs
-                           '("/test/frontend/bad.test.mjs") dir))
-                 (payload (plist-get outcome :payload)))
-            (should (eq (plist-get outcome :status) 'error))
-            (should (equal (plist-get payload :phase) "import"))))
+                           '("/test/frontend/bad.test.mjs") dir)))
+            (should (eq (plist-get outcome :status) 'error))))
       (delete-directory dir t)))
-  ;; 3. Empty manifest
+  ;; 3. Empty module list reports zero tests
   (let ((dir (make-temp-file "webx-fail-empty-" t)))
     (unwind-protect
         (progn
           (make-directory dir t)
           (let* ((outcome (test-wtb--run-fixture-mjs nil dir))
                  (payload (plist-get outcome :payload)))
-            (should (eq (plist-get outcome :status) 'error))
-            (should (equal (plist-get payload :phase) "manifest"))))
+            (should (eq (plist-get outcome :status) 'done))
+            (should (= (plist-get payload :total) 0))
+            (should-error (webx-test-browser--handle-outcome outcome nil))))
       (delete-directory dir t)))
-  ;; 4. Timeout cleanup
+  ;; 4. Per-test timeout failure
   (let ((dir (make-temp-file "webx-fail-timeout-" t)))
     (unwind-protect
         (progn
@@ -310,9 +270,12 @@ test(\"bad async\", async () => { throw new Error(\"async boom\"); });
 import { test } from \"node:test\";
 test(\"never resolves\", () => new Promise(() => {}));
 ")))
-          (let ((outcome (test-wtb--run-fixture-mjs
-                          '("/test/frontend/hang.test.mjs") dir 1.0)))
-            (should (eq (plist-get outcome :status) 'timeout))))
+          (let* ((outcome (test-wtb--run-fixture-mjs
+                           '("/test/frontend/hang.test.mjs") dir 1.0))
+                 (payload (plist-get outcome :payload)))
+            (should (eq (plist-get outcome :status) 'done))
+            (should (eq (plist-get payload :ok) :json-false))
+            (should (= (plist-get payload :failed) 1))))
       (delete-directory dir t))))
 
 (ert-deftest webx-test-browser-stage-respects-skip-build ()
@@ -346,26 +309,10 @@ test(\"never resolves\", () => new Promise(() => {}));
             (should built-tests)))
       (delete-directory tmp t))))
 
-(ert-deftest webx-test-browser-runs-webx-frontend-suites ()
-  (skip-unless (test-wtb--chrome-available-p))
-  (let ((report (webx-test-frontend-browser test-wtb--root
-                                            :skip-build t
-                                            :transport 'post)))
-    (should (string-match-p "46/46 passed, 0 failed" report))))
-
 (ert-deftest webx-test-browser-runs-webx-frontend-suites-via-cdp ()
   (skip-unless (webx-test-cdp-chrome-available-p))
-  (let ((report (webx-test-frontend-browser test-wtb--root
-                                            :skip-build t
-                                            :transport 'cdp)))
+  (let ((report (webx-test-frontend-browser test-wtb--root :skip-build t)))
     (should (string-match-p "46/46 passed, 0 failed" report))))
-
-(ert-deftest webx-test-browser-coverage-rejects-post-transport ()
-  (should-error (webx-test-frontend-browser test-wtb--root
-                                            :skip-build t
-                                            :transport 'post
-                                            :coverage t)
-                :type 'user-error))
 
 (ert-deftest webx-test-browser-emits-lcov-coverage-via-cdp ()
   (skip-unless (webx-test-cdp-chrome-available-p))
@@ -375,7 +322,6 @@ test(\"never resolves\", () => new Promise(() => {}));
         (progn
           (let ((report (webx-test-frontend-browser test-wtb--root
                                                     :skip-build t
-                                                    :transport 'cdp
                                                     :coverage t
                                                     :coverage-file lcov-file)))
             (should (string-match-p "46/46 passed, 0 failed" report)))

@@ -64,13 +64,6 @@
             (terpri))
   :final t)
 
-;;;###autoload
-(register-clix-flag webx-test-browser
-  :flag "--webx-test-browser"
-  :doc "Run Playwright browser tests in DIR."
-  :action (princ (webx-test-browser clix-arg-webx-test-browser))
-  :final t)
-
 (provide 'webx-cli)
 ;; Local Variables:
 ;; package-lint-main-file: "webx.el"

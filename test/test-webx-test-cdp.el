@@ -23,21 +23,6 @@
     (should (seq-every-p #'stringp args))
     (should (zerop (% (length args) 2)))))
 
-(ert-deftest test-webx-test-cdp-run-cases-reports-failures ()
-  (let ((ran nil))
-    (webx-test-cdp-run-cases
-     "ok-suite"
-     (list (list "one" (lambda (x) (push x ran)))
-           (list "two" (lambda (x) (push (* 2 x) ran))))
-     3)
-    (should (equal ran '(6 3))))
-  (should-error
-   (webx-test-cdp-run-cases
-    "fail-suite"
-    (list (list "pass" (lambda () nil))
-          (list "boom" (lambda () (error "expected failure")))))
-   :type 'ert-test-failed))
-
 (ert-deftest test-webx-test-cdp-fixture-run-bootstraps-and-validates ()
   (let ((seen-dir nil)
         (served-prefix nil)

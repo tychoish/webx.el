@@ -138,8 +138,7 @@ on =load-path=):
   automatically for any directory with =eliscript.json=.
 - Via =clix= (=webx-cli.el=): =--webx-check DIR=, =--webx-build DIR=,
   =--webx-build-tests DIR=, =--webx-test-frontend-browser DIR=,
-  =--webx-test-frontend DIR=, =--webx-lint-frontend DIR=, and
-  =--webx-test-browser DIR=.
+  =--webx-test-frontend DIR=, and =--webx-lint-frontend DIR=.
 
 Frontend unit tests are authored in =test/frontend/*.test.eli= (or
 =*.test.mjs=), staged by =webx-build-frontend-tests= /

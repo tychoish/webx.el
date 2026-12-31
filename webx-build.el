@@ -933,30 +933,6 @@ SKIP-BUILD is non-nil."
           (message "%s" (string-trim output)))
         output))))
 
-;;;###autoload
-(defun webx-test-browser (&optional directory)
-  "Run Playwright browser tests in DIRECTORY."
-  (interactive "DFrontend project directory: ")
-  (let* ((root (expand-file-name (or directory default-directory)))
-         (config (expand-file-name "playwright.config.mjs" root))
-         (local-bin (expand-file-name "node_modules/.bin/playwright" root))
-         (playwright (or (and (file-executable-p local-bin) local-bin)
-                         (executable-find "playwright")
-                         (user-error "Cannot find Playwright executable for %s" root)))
-         (process-environment
-          (if (getenv "CHROMIUM_PATH")
-              process-environment
-            (if-let* ((chromium (or (executable-find "chromium")
-                                    (executable-find "chromium-browser"))))
-                (cons (concat "CHROMIUM_PATH=" chromium) process-environment)
-              process-environment))))
-    (unless (file-readable-p config)
-      (user-error "Missing playwright.config.mjs in: %s" root))
-    (let ((output (webx-build--run root playwright "test")))
-      (when (called-interactively-p 'interactive)
-        (message "%s" (string-trim output)))
-      output)))
-
 (provide 'webx-build)
 ;; Local Variables:
 ;; package-lint-main-file: "webx.el"

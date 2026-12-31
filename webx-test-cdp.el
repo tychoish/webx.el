@@ -490,24 +490,6 @@ executed and shut down via `kill-emacs-hook'."
                   (signal (car err) (cdr err)))))))
          ,@(nreverse test-forms)))))
 
-(defun webx-test-cdp-run-cases (label cases &rest args)
-  "Run CASES against ARGS, calling `ert-fail' if any case signals an error.
-LABEL identifies the suite in failure diagnostics.  Each entry in CASES is
-`(NAME FN)' where FN is invoked with ARGS."
-  (let ((failures nil))
-    (dolist (entry cases)
-      (condition-case err
-          (progn
-            (apply (cadr entry) args)
-            (message "PASS %s" (car entry)))
-        (error
-         (message "FAIL %s: %S" (car entry) err)
-         (push (cons (car entry) err) failures))))
-    (when failures
-      (ert-fail (format "%d/%d %s tests failed: %S"
-                        (length failures) (length cases)
-                        label (nreverse failures))))))
-
 (provide 'webx-test-cdp)
 ;; Local Variables:
 ;; package-lint-main-file: "webx.el"
