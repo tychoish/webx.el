@@ -44,22 +44,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Cache Eliscript toolchain
-        uses: actions/cache@v4
+      - name: Check and build Eliscript bundles and tests
+        uses: tychoish/elisp-ci/webx@main
         with:
-          path: ~/.cache/webx-eliscript
-          key: webx-eliscript-${{ runner.os }}-${{ hashFiles('webx-build.el') }}
-          restore-keys: |
-            webx-eliscript-${{ runner.os }}-
-
-      - name: Build and check Eliscript bundles and tests (pure Emacs)
-        uses: tychoish/elisp-ci/eval@main
-        with:
-          load-paths: .
-          eval: "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (webx-build-frontend-tests default-directory))"
-
-      - name: Verify committed bundles match source
-        run: git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code assets/dist
+          check: "true"
+          build: "true"
+          build-tests: "true"
+          test-frontend: "false"
+          test-cdp: "false"
+          install-chromium: "false"
+          check-diff: assets/dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -74,30 +68,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install Chromium
-        run: |
-          apt-get update
-          apt-get install -y chromium
-
-      - name: Cache Eliscript toolchain
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/webx-eliscript
-          key: webx-eliscript-${{ runner.os }}-${{ hashFiles('webx-build.el') }}
-          restore-keys: |
-            webx-eliscript-${{ runner.os }}-
-
       - uses: actions/download-artifact@v4
         with:
           name: frontend-test-dist
           path: assets/test-dist
 
       - name: Run frontend unit tests in headless Chromium
-        uses: tychoish/elisp-ci/eval@main
+        uses: tychoish/elisp-ci/webx@main
         with:
-          elpaish: true
-          cache: true
+          check: "false"
+          build: "false"
+          skip-build: "true"
+          test-frontend: "true"
+          test-cdp: "false"
           dependencies: "web-server logx uuidgen"
-          cache-dir: .ci-elpa
-          load-paths: .
-          eval: "(progn (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory :skip-build t)) (terpri))"

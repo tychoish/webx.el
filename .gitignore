@@ -1,7 +1,6 @@
 *.elc
 *-autoloads.el
 .deps/
-node_modules/
 coverage/
 *~
 #*#
