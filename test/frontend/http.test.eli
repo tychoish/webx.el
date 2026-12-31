@@ -2,7 +2,7 @@
   (import "node:test" afterEach describe test)
   (import "../../assets/dist/http.mjs"
           fetchJson postJson deleteJson readQueryParam updateQueryParams)
-  (import "webx:test-helper" eq deepEq isNull rejects)
+  (import "webx:test-helper" strictEq deepEq isNull rejects)
 
   (defconst origFetch (get (js* "globalThis") :fetch))
 
@@ -53,11 +53,11 @@
                                         (js-object :title "Note")
                                         (js-object :headers (js-object "X-Custom" "1"))))))
               (deepEq res (js-object :saved t))
-              (eq (get captured :url) "/api/save")
-              (eq (get (get captured :options) :method) "POST")
-              (eq (get (get (get captured :options) :headers) "Content-Type") "application/json")
-              (eq (get (get (get captured :options) :headers) "X-Custom") "1")
-              (eq (get (get captured :options) :body)
+              (strictEq (get captured :url) "/api/save")
+              (strictEq (get (get captured :options) :method) "POST")
+              (strictEq (get (get (get captured :options) :headers) "Content-Type") "application/json")
+              (strictEq (get (get (get captured :options) :headers) "X-Custom") "1")
+              (strictEq (get (get captured :options) :body)
                   (js-call globalThis.JSON :stringify (js-object :title "Note")))))))
 
       (test "deleteJson sends DELETE preserving headers and options"
@@ -70,13 +70,13 @@
             (let ((res (await (deleteJson "/api/items/1"
                                           (js-object :headers (js-object "X-Custom" "1"))))))
               (deepEq res (js-object :ok t))
-              (eq (get captured :url) "/api/items/1")
-              (eq (get (get captured :options) :method) "DELETE")
-              (eq (get (get (get captured :options) :headers) "X-Custom") "1")))))
+              (strictEq (get captured :url) "/api/items/1")
+              (strictEq (get (get captured :options) :method) "DELETE")
+              (strictEq (get (get (get captured :options) :headers) "X-Custom") "1")))))
 
       (test "readQueryParam reads params and tolerates missing search"
         (lambda ()
-          (eq (readQueryParam "view" "?view=dc&span=week") "dc")
+          (strictEq (readQueryParam "view" "?view=dc&span=week") "dc")
           (isNull (readQueryParam "missing" "?view=dc"))
           (isNull (readQueryParam "view" ""))
           (isNull (readQueryParam "view" nil))))
@@ -91,16 +91,16 @@
                  (next (updateQueryParams
                         (js-object :view "dc" :q "" :span "week")
                         (js-object :history history :location location))))
-            (eq next "/agenda/?view=dc&span=week#top")
+            (strictEq next "/agenda/?view=dc&span=week#top")
             (deepEq calls (js-array (js-object :kind "replace" :url "/agenda/?view=dc&span=week#top")))
             (let ((pushed (updateQueryParams
                            (js-object :view "t" :span nil)
                            (js-object :history history
                                       :location (js-object :pathname "/agenda/" :search "?view=dc&span=week" :hash "")
                                       :replace false))))
-              (eq pushed "/agenda/?view=t")
+              (strictEq pushed "/agenda/?view=t")
               (deepEq (aref calls 1) (js-object :kind "push" :url "/agenda/?view=t"))
-              (eq (updateQueryParams
+              (strictEq (updateQueryParams
                    (js-object :view "m")
                    (js-object :location (js-object :pathname "/agenda/" :search "" :hash "")))
                   "/agenda/?view=m"))))))))

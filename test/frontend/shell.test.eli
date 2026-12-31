@@ -1,33 +1,33 @@
 (module webx.test.shell
   (import "node:test" describe test)
   (import "../../assets/dist/shell.mjs" createShellState detectSlashPrefix mountShell)
-  (import "webx:test-helper" eq deepEq isNull)
+  (import "webx:test-helper" strictEq deepEq isNull)
 
   (describe "webx.shell"
     (lambda ()
       (test "detectSlashPrefix matches active command tokens only"
         (lambda ()
-          (eq (detectSlashPrefix "/tar") "/tar")
-          (eq (detectSlashPrefix "/") "/")
+          (strictEq (detectSlashPrefix "/tar") "/tar")
+          (strictEq (detectSlashPrefix "/") "/")
           (isNull (detectSlashPrefix "/target foo"))
           (isNull (detectSlashPrefix "plain text"))))
 
       (test "tracks transcript, prompt/status, history, and frames"
         (lambda ()
           (let ((state (createShellState "s1")))
-            (eq (js-call state :getSession) "s1")
+            (strictEq (js-call state :getSession) "s1")
             (js-call state :appendEntry
                      (js-object :kind "output" :text "hi" :prompt "cap> " :status "busy"))
-            (eq (js-call state :getPrompt) "cap> ")
-            (eq (js-call state :getStatus) "busy")
-            (eq (js-length (js-call state :getTranscript)) 1)
+            (strictEq (js-call state :getPrompt) "cap> ")
+            (strictEq (js-call state :getStatus) "busy")
+            (strictEq (js-length (js-call state :getTranscript)) 1)
 
             (js-call state :recordHistory "first")
             (js-call state :recordHistory "second")
-            (eq (js-call state :prevHistory) "second")
-            (eq (js-call state :prevHistory) "first")
-            (eq (js-call state :nextHistory) "second")
-            (eq (js-call state :nextHistory) "")
+            (strictEq (js-call state :prevHistory) "second")
+            (strictEq (js-call state :prevHistory) "first")
+            (strictEq (js-call state :nextHistory) "second")
+            (strictEq (js-call state :nextHistory) "")
 
             (deepEq (js-call state :buildSubmitFrame "ping")
                     (js-object :type "shell:submit" :session "s1" :input "ping"))
@@ -46,25 +46,25 @@
       (test "preserves and restores draft comment across ArrowUp and ArrowDown"
         (lambda ()
           (let ((state (createShellState "s1")))
-            (eq (js-call state :prevHistory "wip draft") "wip draft")
-            (eq (js-call state :nextHistory "wip draft") "wip draft")
+            (strictEq (js-call state :prevHistory "wip draft") "wip draft")
+            (strictEq (js-call state :nextHistory "wip draft") "wip draft")
 
             (js-call state :recordHistory "first")
             (js-call state :recordHistory "second")
-            (eq (js-call state :nextHistory "my draft") "my draft")
-            (eq (js-call state :prevHistory "my draft") "second")
-            (eq (js-call state :prevHistory "second") "first")
-            (eq (js-call state :nextHistory "first") "second")
-            (eq (js-call state :nextHistory "second") "my draft")
+            (strictEq (js-call state :nextHistory "my draft") "my draft")
+            (strictEq (js-call state :prevHistory "my draft") "second")
+            (strictEq (js-call state :prevHistory "second") "first")
+            (strictEq (js-call state :nextHistory "first") "second")
+            (strictEq (js-call state :nextHistory "second") "my draft")
 
             ;; Editing draft before navigating again captures the updated draft.
-            (eq (js-call state :prevHistory "my draft v2") "second")
-            (eq (js-call state :nextHistory "second") "my draft v2")
+            (strictEq (js-call state :prevHistory "my draft v2") "second")
+            (strictEq (js-call state :nextHistory "second") "my draft v2")
 
             ;; Submitting clears draft so future navigation does not resurrect it.
             (js-call state :recordHistory "my draft v2")
-            (eq (js-call state :prevHistory "") "my draft v2")
-            (eq (js-call state :nextHistory "my draft v2") ""))))
+            (strictEq (js-call state :prevHistory "") "my draft v2")
+            (strictEq (js-call state :nextHistory "my draft v2") ""))))
 
       (test "mountShell preserves draft on ArrowUp and ArrowDown keydown"
         (lambda ()
@@ -83,11 +83,11 @@
             (js-call state :recordHistory "prev cmd")
             (mountShell formEl nil wsClient state)
             (funcall keydownHandler (js-object :key "ArrowDown" :preventDefault (lambda () nil)))
-            (eq (get inputEl :value) "unsent thought")
+            (strictEq (get inputEl :value) "unsent thought")
             (funcall keydownHandler (js-object :key "ArrowUp" :preventDefault (lambda () nil)))
-            (eq (get inputEl :value) "prev cmd")
+            (strictEq (get inputEl :value) "prev cmd")
             (funcall keydownHandler (js-object :key "ArrowDown" :preventDefault (lambda () nil)))
-            (eq (get inputEl :value) "unsent thought"))))
+            (strictEq (get inputEl :value) "unsent thought"))))
 
       (test "mountShell auto-scrolls renderEntry and clears transcript"
         (lambda ()
@@ -112,9 +112,9 @@
             (let ((api (mountShell formEl transcriptEl wsClient state)))
               (js-call api :renderEntry (js-object :kind "output" :text "first"))
               (js-call api :renderEntry (js-object :kind "error" :text "oops"))
-              (eq (js-length rows) 2)
-              (eq (get (aref rows 0) :className) "webx-shell-line webx-shell-output")
-              (eq (get (aref rows 1) :className) "webx-shell-line webx-shell-error")
-              (eq (get transcriptEl :scrollTop) 48)
+              (strictEq (js-length rows) 2)
+              (strictEq (get (aref rows 0) :className) "webx-shell-line webx-shell-output")
+              (strictEq (get (aref rows 1) :className) "webx-shell-line webx-shell-error")
+              (strictEq (get transcriptEl :scrollTop) 48)
               (js-call api :clearTranscript)
-              (eq (get transcriptEl :textContent) ""))))))))
+              (strictEq (get transcriptEl :textContent) ""))))))))

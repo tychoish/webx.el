@@ -3,7 +3,7 @@
 
   (defconst jsUndefined (js* "undefined"))
 
-  (defun eq (actual expected)
+  (defun strictEq (actual expected)
     (js-call assert :strictEqual actual expected))
 
   (defun notEq (actual expected)
@@ -40,4 +40,4 @@
   (defun sleep (ms)
     (new globalThis.Promise (lambda (resolve) (globalThis.setTimeout resolve ms))))
 
-  (export jsUndefined eq notEq deepEq ok isNull isFalsy gt contains throws rejects sleep))
+  (export jsUndefined strictEq notEq deepEq ok isNull isFalsy gt contains throws rejects sleep))

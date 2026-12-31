@@ -1,21 +1,21 @@
 (module webx.test.fuzzy
   (import "node:test" describe test)
   (import "../../assets/dist/fuzzy.mjs" fuzzyFilter fuzzyScore)
-  (import "webx:test-helper" eq deepEq gt)
+  (import "webx:test-helper" strictEq deepEq gt)
 
   (describe "webx.fuzzy"
     (lambda ()
       (test "scores empty query, non-match, and boundary preference"
         (lambda ()
-          (eq (get (fuzzyScore "" "alpha") :matched) t)
-          (eq (get (fuzzyScore "zzz" "alpha") :matched) false)
-          (eq (get (fuzzyScore "xyz" "ab") :matched) false)
+          (strictEq (get (fuzzyScore "" "alpha") :matched) t)
+          (strictEq (get (fuzzyScore "zzz" "alpha") :matched) false)
+          (strictEq (get (fuzzyScore "xyz" "ab") :matched) false)
           (let ((exact (fuzzyScore "web" "web-server"))
                 (boundary (fuzzyScore "ws" "web-server"))
                 (middle (fuzzyScore "ws" "blowfish")))
-            (eq (get exact :matched) t)
-            (eq (get boundary :matched) t)
-            (eq (get middle :matched) t)
+            (strictEq (get exact :matched) t)
+            (strictEq (get boundary :matched) t)
+            (strictEq (get middle :matched) t)
             (gt (get boundary :score) (get middle :score))
             (deepEq (get boundary :indices) (js-array 0 4)))))
 

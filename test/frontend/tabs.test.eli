@@ -1,7 +1,7 @@
 (module webx.test.tabs
   (import "node:test" describe test)
   (import "../../assets/dist/tabs.mjs" createTabs createViewTabStore)
-  (import "webx:test-helper" eq deepEq)
+  (import "webx:test-helper" strictEq deepEq)
   (import "./test-helper.eli" makeDoc makeNode makeStorage makeThrowingStorageWindow)
 
   (describe "webx.tabs"
@@ -25,30 +25,30 @@
                                       :root root
                                       :onActivate (lambda (id) (js-call activated :push id))))))
               (js-call ctrl :activate "a")
-              (eq (js-call (get (aref tabs 0) :btn) :getAttribute "aria-selected") "true")
-              (eq (js-call (get (aref tabs 1) :btn) :getAttribute "aria-selected") "false")
-              (eq (get (get (aref tabs 0) :panel) :hidden) false)
-              (eq (get (get (aref tabs 1) :panel) :hidden) t)
+              (strictEq (js-call (get (aref tabs 0) :btn) :getAttribute "aria-selected") "true")
+              (strictEq (js-call (get (aref tabs 1) :btn) :getAttribute "aria-selected") "false")
+              (strictEq (get (get (aref tabs 0) :panel) :hidden) false)
+              (strictEq (get (get (aref tabs 1) :panel) :hidden) t)
 
               (js-call (get (aref tabs 0) :btn) :emit "keydown" (js-object :key "ArrowRight"))
-              (eq (get doc :activeElement) (get (aref tabs 1) :btn))
-              (eq (js-call (get (aref tabs 1) :btn) :getAttribute "aria-selected") "true")
+              (strictEq (get doc :activeElement) (get (aref tabs 1) :btn))
+              (strictEq (js-call (get (aref tabs 1) :btn) :getAttribute "aria-selected") "true")
 
               (js-call (get (aref tabs 1) :btn) :emit "keydown" (js-object :key "End"))
-              (eq (get doc :activeElement) (get (aref tabs 2) :btn))
-              (eq (js-call (get (aref tabs 2) :btn) :getAttribute "aria-selected") "true")
+              (strictEq (get doc :activeElement) (get (aref tabs 2) :btn))
+              (strictEq (js-call (get (aref tabs 2) :btn) :getAttribute "aria-selected") "true")
 
               (js-call (get (aref tabs 2) :btn) :emit "keydown" (js-object :key "ArrowRight"))
-              (eq (get doc :activeElement) (get (aref tabs 0) :btn))
+              (strictEq (get doc :activeElement) (get (aref tabs 0) :btn))
 
               (js-call (get (aref tabs 0) :btn) :emit "keydown" (js-object :key "ArrowLeft"))
-              (eq (get doc :activeElement) (get (aref tabs 2) :btn))
+              (strictEq (get doc :activeElement) (get (aref tabs 2) :btn))
 
               (js-call (get (aref tabs 2) :btn) :emit "keydown" (js-object :key "Home"))
-              (eq (get doc :activeElement) (get (aref tabs 0) :btn))
+              (strictEq (get doc :activeElement) (get (aref tabs 0) :btn))
 
               (js-call (get (aref tabs 0) :btn) :emit "keydown" (js-object :key "ArrowRight" :isComposing t))
-              (eq (get doc :activeElement) (get (aref tabs 0) :btn))
+              (strictEq (get doc :activeElement) (get (aref tabs 0) :btn))
 
               (js-call ctrl :destroy)))))
 
@@ -73,7 +73,7 @@
               (deepEq historyCalls (js-array "/agenda/?span=week&view=dc"))
               (js-call ctrl :activate "dc" (js-object :skipUrl t))
               (deepEq syncCalls (js-array "dc"))
-              (eq (js-length historyCalls) 1)
+              (strictEq (js-length historyCalls) 1)
               (js-call ctrl :destroy)))))
 
       (test "createViewTabStore seeds defaults, pins/unpins/reorders/opens/closes and persists"
@@ -87,7 +87,7 @@
                  (store (createViewTabStore opts)))
             (deepEq (js-call store :getPinned) (js-array "a" "dc" "dt" "dq"))
             (deepEq (js-call store :getOpen) (js-array))
-            (eq (js-call store :isPinned "dc") t)
+            (strictEq (js-call store :isPinned "dc") t)
 
             (js-call store :ensureOpen "m")
             (js-call store :ensureOpen "nope")
@@ -105,9 +105,9 @@
             (deepEq (js-call store :getPinned) (js-array "a" "m" "dc" "dq"))
 
             (js-call store :togglePin "s")
-            (eq (js-call store :isPinned "s") t)
+            (strictEq (js-call store :isPinned "s") t)
             (js-call store :togglePin "s")
-            (eq (js-call store :isPinned "s") false)
+            (strictEq (js-call store :isPinned "s") false)
 
             (js-call store :ensureOpen "t")
             (js-call store :close "t")
