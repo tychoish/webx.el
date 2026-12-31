@@ -360,6 +360,39 @@ test(\"never resolves\", () => new Promise(() => {}));
                                             :transport 'cdp)))
     (should (string-match-p "46/46 passed, 0 failed" report))))
 
+(ert-deftest webx-test-browser-coverage-rejects-post-transport ()
+  (should-error (webx-test-frontend-browser test-wtb--root
+                                            :skip-build t
+                                            :transport 'post
+                                            :coverage t)
+                :type 'user-error))
+
+(ert-deftest webx-test-browser-emits-lcov-coverage-via-cdp ()
+  (skip-unless (webx-test-cdp-chrome-available-p))
+  (let* ((tmp (make-temp-file "webx-fe-cov-" t))
+         (lcov-file (expand-file-name "coverage/lcov.info" tmp)))
+    (unwind-protect
+        (progn
+          (let ((report (webx-test-frontend-browser test-wtb--root
+                                                    :skip-build t
+                                                    :transport 'cdp
+                                                    :coverage t
+                                                    :coverage-file lcov-file)))
+            (should (string-match-p "46/46 passed, 0 failed" report)))
+          (should (file-readable-p lcov-file))
+          (let ((text (with-temp-buffer
+                        (insert-file-contents lcov-file)
+                        (buffer-string))))
+            (should (string-match-p "^SF:frontend/.*\\.eli$" text))
+            (should-not (string-match-p "runtime/" text))
+            (should-not (string-match-p "__webx_test" text))
+            (let ((summary (webx-test-coverage-summary
+                            (webx-test-coverage-parse-lcov text))))
+              (should (> (plist-get summary :files) 0))
+              (should (> (plist-get summary :lines-found) 0))
+              (should (> (plist-get summary :lines-hit) 0)))))
+      (delete-directory tmp t))))
+
 (ert-deftest webx-test-browser-scan-eli-tests-finds-all-webx-cases ()
   (let* ((dir (expand-file-name "test/frontend" test-wtb--root))
          (files (sort (directory-files dir t "\\.test\\.eli\\'") #'string<))

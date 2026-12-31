@@ -246,5 +246,35 @@
    (macroexpand-1 '(webx-test-define-e2e-suite bad-suite :cases nil))
    :type 'error))
 
+(ert-deftest test-webx-test-cdp-default-url-map-and-coverage-hook ()
+  (let* ((tmp (make-temp-file "webx-cdp-cov-" t))
+         (dist (expand-file-name "assets/dist" tmp))
+         (seen nil))
+    (unwind-protect
+        (progn
+          (make-directory dist t)
+          (let ((umap (webx-test-cdp-default-url-map tmp)))
+            (should (assoc "/assets/dist/" umap))
+            (should (assoc "/static/" umap)))
+          (let ((process-environment (copy-sequence process-environment)))
+            (setenv "WEBX_TEST_COVERAGE_FILE" "/tmp/cov.info")
+            (should (equal (webx-test-cdp--env-coverage-file) "/tmp/cov.info"))
+            (setenv "WEBX_TEST_COVERAGE_FILE" "")
+            (should-not (webx-test-cdp--env-coverage-file)))
+          (cl-letf (((symbol-function 'require) (lambda (f &rest _) f))
+                    ((symbol-function 'webx-test-cdp--flush-coverage)
+                     (lambda (scripts root cov-file &rest _args)
+                       (setq seen (list scripts root cov-file)))))
+            (should (eq 'ok
+                        (webx-test-cdp-call-with-coverage
+                         (lambda ()
+                           (funcall cdp-browser-coverage-callback '((:url "a")))
+                           (funcall cdp-browser-coverage-callback '((:url "b")))
+                           'ok)
+                         :root tmp
+                         :coverage-file "/tmp/out.info")))
+            (should (equal seen (list '((:url "a") (:url "b")) tmp "/tmp/out.info")))))
+      (delete-directory tmp t))))
+
 (provide 'test-webx-test-cdp)
 ;;; test-webx-test-cdp.el ends here

@@ -29,12 +29,16 @@
 (require 'webx-build)
 (require 'webx-server)
 (require 'webx-test-cdp)
+(require 'webx-test-coverage)
 
 (declare-function cdp-browser-close-page "cdp" (page))
 (declare-function cdp-browser-open-page "cdp" (transport &rest args))
 (declare-function cdp-page-clear-errors "cdp" (page))
 (declare-function cdp-page-errors "cdp" (page))
 (declare-function cdp-page-eval "cdp" (page expression &rest args))
+(declare-function cdp-page-start-coverage "cdp" (page &rest args))
+(declare-function cdp-page-stop-coverage "cdp" (page))
+(declare-function cdp-page-take-coverage "cdp" (page))
 (declare-function cdp-page-wait-until "cdp" (page predicate &rest args))
 
 (defgroup webx-test-browser nil
@@ -347,14 +351,27 @@ Returns a plist `(:status done|error|exit|timeout :payload VAL :stderr STR)'."
         (goto-char (point-min))))
     (display-buffer buf)))
 
+(defun webx-test-browser--write-coverage (scripts dist-dir root cov-file &optional merge)
+  "Map SCRIPTS for DIST-DIR under ROOT and write LCOV to COV-FILE.
+Merges into existing COV-FILE when MERGE is non-nil.  Returns summary."
+  (let* ((url-map (when (and dist-dir (file-directory-p dist-dir))
+                    (list (cons "/assets/dist/" dist-dir))))
+         (table (webx-test-coverage-process-scripts scripts url-map root)))
+    (when cov-file
+      (webx-test-coverage-write-lcov table cov-file :merge merge))
+    (webx-test-coverage-summary table)))
+
 (defun webx-test-browser--run-cdp-session (config timeout-seconds)
   "Run one browser test session in CONFIG over the shared CDP transport.
 TIMEOUT-SECONDS bounds harness readiness and per-test execution.
-Returns a plist `(:status done|error :payload VAL :stderr STR)'."
+Returns a plist `(:status done|error :payload VAL :stderr STR)' with
+optional `:coverage-scripts' when `:coverage' is non-nil in CONFIG."
   (require 'cdp)
   (let* ((routes (webx-test-browser--make-static-routes
                   (plist-put (copy-sequence config) :token nil)))
          (modules (plist-get config :modules))
+         (collect-cov (plist-get config :coverage))
+         (cov-scripts nil)
          (server nil)
          (page nil))
     (unwind-protect
@@ -374,6 +391,8 @@ Returns a plist `(:status done|error :payload VAL :stderr STR)'."
                  (lambda ()
                    (eq (cdp-page-eval page "Boolean(globalThis.__webxTest)") t))
                  :timeout timeout-seconds)
+                (when collect-cov
+                  (cdp-page-start-coverage page))
                 (cdp-page-eval
                  page
                  (format "globalThis.__webxTest.loadModules(%s)"
@@ -385,9 +404,15 @@ Returns a plist `(:status done|error :payload VAL :stderr STR)'."
                         (format "globalThis.__webxTest.runAllSuites({timeoutMs:%d})"
                                 timeout-ms)
                         :await-promise t)))
-                  (list :status 'done
-                        :payload result
-                        :stderr (string-join (cdp-page-errors page) "\n")))))
+                  (when collect-cov
+                    (setq cov-scripts
+                          (ignore-errors (cdp-page-take-coverage page)))
+                    (ignore-errors (cdp-page-stop-coverage page)))
+                  (append (list :status 'done
+                                :payload result
+                                :stderr (string-join (cdp-page-errors page) "\n"))
+                          (when collect-cov
+                            (list :coverage-scripts cov-scripts))))))
           (error
            (list :status 'error
                  :payload (list :phase "cdp"
@@ -398,6 +423,8 @@ Returns a plist `(:status done|error :payload VAL :stderr STR)'."
                              (string-join (cdp-page-errors page) "\n")
                            ""))))
       (when page
+        (when collect-cov
+          (ignore-errors (cdp-page-stop-coverage page)))
         (ignore-errors (cdp-browser-close-page page)))
       (when server
         (ignore-errors (webx-server-stop server))))))
@@ -452,12 +479,25 @@ list of plists `(:id :module :suite :name)'."
     (webx-test-browser--scan-forms (nreverse forms) "" mod-url)))
 
 (defun webx-test-browser--stop-cdp-env (env)
-  "Tear down a persistent CDP unit-test environment plist ENV."
+  "Tear down a persistent CDP unit-test environment plist ENV.
+When `:coverage-file' is recorded in ENV, collects and writes LCOV."
   (when env
     (let ((page (plist-get env :page))
           (server (plist-get env :server))
           (stage-dir (plist-get env :stage-dir))
-          (shim-dir (plist-get env :shim-dir)))
+          (shim-dir (plist-get env :shim-dir))
+          (cov-file (plist-get env :coverage-file)))
+      (when (and page cov-file (not (string-empty-p cov-file)))
+        (let ((scripts (ignore-errors (cdp-page-take-coverage page))))
+          (ignore-errors (cdp-page-stop-coverage page))
+          (when scripts
+            (ignore-errors
+              (webx-test-browser--write-coverage
+               scripts
+               (plist-get env :dist-dir)
+               (plist-get env :root)
+               cov-file
+               t)))))
       (when page
         (ignore-errors (cdp-browser-close-page page)))
       (when server
@@ -469,25 +509,32 @@ list of plists `(:id :module :suite :name)'."
   "Start a shared static server and CDP page loaded with tests in DIRECTORY.
 Builds `assets/dist/' and `assets/test-dist/' unless SKIP-BUILD is non-nil
 and staged outputs already exist.  TIMEOUT defaults to
-`webx-test-browser-timeout'.  Returns a plist for
-`webx-test-browser--run-single-cdp-test' and
+`webx-test-browser-timeout'.  When `WEBX_TEST_COVERAGE_FILE' is set,
+enables CDP precise coverage before loading modules.  Returns a plist
+for `webx-test-browser--run-single-cdp-test' and
 `webx-test-browser--stop-cdp-env'."
   (require 'cdp)
   (let* ((root (expand-file-name (or directory default-directory)))
          (secs (or timeout webx-test-browser-timeout))
+         (cov-file (webx-test-cdp--env-coverage-file))
          (shim-dir (make-temp-file "webx-test-shims-" t))
          (stage-dir (make-temp-file "webx-test-stage-" t))
-         (env (list :shim-dir shim-dir :stage-dir stage-dir)))
+         (env (list :shim-dir shim-dir
+                    :stage-dir stage-dir
+                    :root root
+                    :coverage-file cov-file)))
     (condition-case err
         (let* ((staged (webx-build-stage-browser-tests root stage-dir skip-build))
-               (modules (plist-get staged :modules)))
+               (modules (plist-get staged :modules))
+               (dist-dir (plist-get staged :dist-dir)))
           (unless modules
             (error "No browser test modules staged for %s" root))
+          (setq env (plist-put env :dist-dir dist-dir))
           (webx-build-browser-test-shims shim-dir)
           (let* ((routes (webx-test-browser--make-static-routes
                           (list :modules modules
                                 :shim-dir shim-dir
-                                :dist-dir (plist-get staged :dist-dir)
+                                :dist-dir dist-dir
                                 :test-dist-dir (plist-get staged :test-dist-dir)
                                 :test-mjs-dir (plist-get staged :test-mjs-dir))))
                  (server (webx-server-start :host "127.0.0.1"
@@ -504,6 +551,8 @@ and staged outputs already exist.  TIMEOUT defaults to
              (lambda ()
                (eq (cdp-page-eval page "Boolean(globalThis.__webxTest)") t))
              :timeout secs)
+            (when cov-file
+              (cdp-page-start-coverage page))
             (cdp-page-eval
              page
              (format "globalThis.__webxTest.loadModules(%s)"
@@ -626,13 +675,22 @@ shared CDP session starts lazily when the first test executes."
               (signal (car err) (cdr err))))))
        ,@(nreverse forms))))
 
-(defun webx-test-browser--use-cdp-p (transport)
-  "Return non-nil when browser tests should run over CDP for TRANSPORT."
-  (pcase transport
-    ('cdp t)
-    ('post nil)
-    ('auto (and (webx-test-cdp-chrome-available-p) t))
-    (_ (user-error "Unsupported :transport %S" transport))))
+(defun webx-test-browser--use-cdp-p (transport &optional coverage-p)
+  "Return non-nil when browser tests should run over CDP for TRANSPORT.
+When COVERAGE-P is non-nil, requires CDP transport and errors if
+TRANSPORT is `post' or `cdp' is unavailable."
+  (if coverage-p
+      (progn
+        (when (eq transport 'post)
+          (user-error "Coverage requires CDP transport (not :transport 'post)"))
+        (unless (webx-test-cdp-chrome-available-p)
+          (user-error "Coverage requires `cdp' and a Chromium executable"))
+        t)
+    (pcase transport
+      ('cdp t)
+      ('post nil)
+      ('auto (and (webx-test-cdp-chrome-available-p) t))
+      (_ (user-error "Unsupported :transport %S" transport)))))
 
 (defun webx-test-browser--handle-outcome (outcome interactive-p)
   "Format and return report for OUTCOME, or signal an error on failure.
@@ -671,38 +729,49 @@ When INTERACTIVE-P is non-nil, displays the report buffer."
        (error "Unexpected browser test outcome: %S" outcome)))))
 
 ;;;###autoload
-(cl-defun webx-test-frontend-browser (&optional directory &key timeout-seconds skip-build (transport 'auto))
+(cl-defun webx-test-frontend-browser
+    (&optional directory &key timeout-seconds skip-build (transport 'auto)
+               coverage coverage-file coverage-merge)
   "Run frontend unit tests in DIRECTORY inside headless Chromium.
 Compiles browser test shims on demand, stages browser-rewritten test copies
 without mutating `assets/test-dist/', serves them via an ephemeral loopback
 `webx-server', and reports results.  TIMEOUT-SECONDS defaults to
 `webx-test-browser-timeout'.  Skips rebuilding `assets/dist/' when
 SKIP-BUILD is non-nil.  TRANSPORT may be `auto' (use `cdp' when loadable,
-otherwise HTTP-POST), `cdp', or `post'."
+otherwise HTTP-POST), `cdp', or `post'.  When COVERAGE or COVERAGE-FILE
+is non-nil, collects V8 precise coverage via CDP `Profiler' and writes
+LCOV to COVERAGE-FILE (merging when COVERAGE-MERGE is non-nil)."
   (interactive (list (read-directory-name "Frontend project directory: ")
                      :skip-build current-prefix-arg))
   (let* ((root (expand-file-name (or directory default-directory)))
          (timeout (or timeout-seconds webx-test-browser-timeout))
-         (use-cdp (webx-test-browser--use-cdp-p transport))
+         (want-cov (or coverage (and coverage-file t)))
+         (use-cdp (webx-test-browser--use-cdp-p transport want-cov))
          (chrome (unless use-cdp (webx-test-browser--find-chrome)))
          (shim-dir (make-temp-file "webx-test-shims-" t))
          (stage-dir (make-temp-file "webx-test-stage-" t))
          (token (unless use-cdp (webx-test-browser--generate-token))))
     (unwind-protect
         (let* ((staged (webx-build-stage-browser-tests root stage-dir skip-build))
-               (modules (plist-get staged :modules)))
+               (modules (plist-get staged :modules))
+               (dist-dir (plist-get staged :dist-dir)))
           (unless modules
             (error "No browser test modules staged for %s" root))
           (webx-build-browser-test-shims shim-dir)
           (let* ((config (list :token token
                                :modules modules
                                :shim-dir shim-dir
-                               :dist-dir (plist-get staged :dist-dir)
+                               :dist-dir dist-dir
                                :test-dist-dir (plist-get staged :test-dist-dir)
-                               :test-mjs-dir (plist-get staged :test-mjs-dir)))
+                               :test-mjs-dir (plist-get staged :test-mjs-dir)
+                               :coverage want-cov))
                  (outcome (if use-cdp
                               (webx-test-browser--run-cdp-session config timeout)
                             (webx-test-browser--run-session config timeout chrome))))
+            (when (and want-cov (plist-get outcome :coverage-scripts))
+              (webx-test-browser--write-coverage
+               (plist-get outcome :coverage-scripts)
+               dist-dir root coverage-file coverage-merge))
             (webx-test-browser--handle-outcome
              outcome (called-interactively-p 'interactive))))
       (webx-test-browser--remove-dir stage-dir)

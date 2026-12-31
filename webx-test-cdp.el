@@ -31,6 +31,10 @@
 (declare-function cdp-transport--alive-p "cdp")
 (declare-function webx-apps-start "webx-apps" (&rest args))
 (declare-function webx-server-port "webx-server" (server))
+(declare-function webx-test-coverage-process-scripts "webx-test-coverage" (scripts url-map project-root &rest args))
+(declare-function webx-test-coverage-summary "webx-test-coverage" (table))
+(declare-function webx-test-coverage-write-lcov "webx-test-coverage" (table path &rest args))
+(defvar cdp-browser-coverage-callback)
 (defvar webx-apps--server)
 
 (defvar webx-test--browser-transport nil
@@ -79,6 +83,68 @@ startup error so later tests fail fast.  LAUNCH-ARGS pass to `cdp-launch'."
       (error
        (setq webx-test--browser-error err)
        (signal (car err) (cdr err))))))
+
+(defun webx-test-cdp-default-url-map (project-root)
+  "Return default coverage URL-map alist for PROJECT-ROOT's `assets/dist/'."
+  (let ((dist (expand-file-name "assets/dist" project-root)))
+    (when (file-directory-p dist)
+      (list (cons "/assets/dist/" dist)
+            (cons "/static/" dist)
+            (cons (cons :regexp "\\`/[^/]+/static/\\(.+\\)\\'") dist)))))
+
+(defun webx-test-cdp--env-coverage-file ()
+  "Return non-empty `WEBX_TEST_COVERAGE_FILE' env var, or nil."
+  (let ((val (getenv "WEBX_TEST_COVERAGE_FILE")))
+    (and val (not (string-empty-p val)) val)))
+
+(defun webx-test-cdp--flush-coverage (scripts root cov-file &optional url-map merge)
+  "Process SCRIPTS under ROOT and write LCOV to COV-FILE.
+Uses URL-MAP or `webx-test-cdp-default-url-map'.  Merges when MERGE is
+non-nil.  Returns coverage summary plist."
+  (when scripts
+    (require 'webx-test-coverage)
+    (let* ((project-root (expand-file-name (or root default-directory)))
+           (effective-map (or url-map
+                              (webx-test-cdp-default-url-map project-root)))
+           (table (webx-test-coverage-process-scripts
+                   scripts effective-map project-root)))
+      (when cov-file
+        (webx-test-coverage-write-lcov table cov-file :merge merge))
+      (webx-test-coverage-summary table))))
+
+(cl-defun webx-test-cdp-call-with-coverage
+    (body-fn &key root coverage-file url-map (merge t))
+  "Call BODY-FN while collecting coverage from all `cdp-with-context' pages.
+Maps collected V8 `ScriptCoverage' scripts under ROOT using URL-MAP
+\(defaulting to `webx-test-cdp-default-url-map') and writes LCOV to
+COVERAGE-FILE (merging when MERGE is non-nil).  Returns BODY-FN's value."
+  (require 'cdp)
+  (let ((batches nil))
+    (unwind-protect
+        (let ((cdp-browser-coverage-callback
+               (lambda (scripts)
+                 (push scripts batches))))
+          (funcall body-fn))
+      (when (and batches coverage-file)
+        (webx-test-cdp--flush-coverage
+         (apply #'append (nreverse batches))
+         root coverage-file url-map merge)))))
+
+(defun webx-test-cdp--run-case (fn tr base origin collect-fn)
+  "Invoke E2E case FN with TR, BASE, and ORIGIN.
+When COLLECT-FN is non-nil, binds `cdp-browser-coverage-callback' to
+COLLECT-FN for the duration of the call."
+  (if collect-fn
+      (let ((cdp-browser-coverage-callback collect-fn))
+        (funcall fn tr base origin))
+    (funcall fn tr base origin)))
+
+(defmacro webx-test-cdp-with-coverage (args &rest body)
+  "Run BODY collecting CDP coverage across `cdp-with-context' pages.
+ARGS is a plist forwarded to `webx-test-cdp-call-with-coverage'
+\(`:root', `:coverage-file', `:url-map', `:merge')."
+  (declare (indent 1) (debug (sexp body)))
+  `(webx-test-cdp-call-with-coverage (lambda () ,@body) ,@args))
 
 (defun webx-test-cdp-sigpipe-ignored-p ()
   "Return non-nil when SIGPIPE is ignored in the current process."
@@ -356,7 +422,9 @@ executed and shut down via `kill-emacs-hook'."
            (width (max 2 (length (number-to-string (length cases)))))
            (idx-fmt (format "%%0%dd" width))
            (prefix (symbol-name suite-name))
+           (root-form (plist-get fixture-args :root))
            (state-var (intern (format "%s--fixture-state" prefix)))
+           (cov-var (intern (format "%s--coverage-scripts" prefix)))
            (cleanup-fn (intern (format "%s--fixture-cleanup" prefix)))
            (ensure-fn (intern (format "%s--ensure-fixture" prefix)))
            (idx 0)
@@ -373,20 +441,34 @@ executed and shut down via `kill-emacs-hook'."
            `(ert-deftest ,test-sym ()
               ,doc
               (skip-unless (webx-test-cdp-chrome-available-p))
-              (let ((tr (webx-test-require-browser))
-                    (fix (,ensure-fn)))
+              (let* ((tr (webx-test-require-browser))
+                     (fix (,ensure-fn))
+                     (cov-file (webx-test-cdp--env-coverage-file)))
                 ,@(when reset-fn
                     `((funcall ,reset-fn
                                tr (plist-get fix :base)
                                (plist-get fix :origin))))
-                (funcall #',fn
-                         tr (plist-get fix :base) (plist-get fix :origin))))
+                (webx-test-cdp--run-case
+                 #',fn tr (plist-get fix :base) (plist-get fix :origin)
+                 (when cov-file
+                   (lambda (scripts)
+                     (push scripts ,cov-var))))))
            test-forms)))
       `(progn
          (defvar ,state-var nil
            ,(format "Shared fixture state for `%s' E2E suite." prefix))
+         (defvar ,cov-var nil
+           ,(format "Collected CDP coverage batches for `%s' E2E suite." prefix))
          (defun ,cleanup-fn ()
            ,(format "Stop the shared fixture daemon for `%s'." prefix)
+           (let ((cov-file (webx-test-cdp--env-coverage-file))
+                 (batches ,cov-var))
+             (setq ,cov-var nil)
+             (when (and cov-file batches)
+               (ignore-errors
+                 (webx-test-cdp--flush-coverage
+                  (apply #'append (nreverse batches))
+                  ,root-form cov-file nil t))))
            (let ((st ,state-var))
              (setq ,state-var nil)
              (when (plist-get st :proc)
