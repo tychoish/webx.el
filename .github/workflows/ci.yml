@@ -29,11 +29,13 @@ jobs:
         uses: tychoish/elisp-ci/lint@main
         with:
           elpaish: true
+          cache: true
 
       - name: Run ERT Tests
         uses: tychoish/elisp-ci@main
         with:
           elpaish: true
+          cache: true
 
   frontend-build:
     runs-on: ubuntu-latest
@@ -42,10 +44,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Cache Eliscript toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/webx-eliscript
+          key: webx-eliscript-${{ runner.os }}-${{ hashFiles('webx-build.el') }}
+          restore-keys: |
+            webx-eliscript-${{ runner.os }}-
+
       - name: Build and check Eliscript bundles and tests (pure Emacs)
-        run: |
-          emacs -Q --batch -L . \
-            --eval "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (webx-build-frontend-tests default-directory))"
+        uses: tychoish/elisp-ci/eval@main
+        with:
+          load-paths: .
+          eval: "(progn (require 'webx-build) (webx-check-frontend default-directory) (webx-build-frontend default-directory) (webx-build-frontend-tests default-directory))"
 
       - name: Verify committed bundles match source
         run: git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code assets/dist
@@ -68,6 +79,14 @@ jobs:
           apt-get update
           apt-get install -y chromium
 
+      - name: Cache Eliscript toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/webx-eliscript
+          key: webx-eliscript-${{ runner.os }}-${{ hashFiles('webx-build.el') }}
+          restore-keys: |
+            webx-eliscript-${{ runner.os }}-
+
       - uses: actions/download-artifact@v4
         with:
           name: frontend-test-dist
@@ -77,6 +96,7 @@ jobs:
         uses: tychoish/elisp-ci/eval@main
         with:
           elpaish: true
+          cache: true
           dependencies: "web-server logx uuidgen"
           cache-dir: .ci-elpa
           load-paths: .
