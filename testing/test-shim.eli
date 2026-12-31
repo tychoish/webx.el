@@ -10,6 +10,16 @@
 
   (defconst rootSuite (makeSuite "" nil))
   (defvar currentSuite rootSuite)
+  (defvar currentModule "")
+
+  (defun setCurrentModule (modUrl)
+    (setq currentModule (or modUrl "")))
+
+  (defun nowMs ()
+    (if (and (js* "typeof performance !== 'undefined'")
+             (js* "typeof performance.now === 'function'"))
+      (js-call globalThis.performance :now)
+      (js-call globalThis.Date :now)))
 
   (defun fullSuiteName (suite)
     (let ((parts (js-array))
@@ -24,6 +34,7 @@
   (defun describe (name fn)
     (let ((suite (makeSuite (globalThis.String name) currentSuite))
           (prev currentSuite))
+      (put suite :module currentModule)
       (js-call (get prev :children) :push suite)
       (setq currentSuite suite)
       (try
@@ -43,15 +54,19 @@
     (let* ((isFn (= (js* "typeof optsOrFn") "function"))
            (opts (if isFn (js-object) (or optsOrFn (js-object))))
            (fn (if isFn optsOrFn maybeFn))
-           (skip (js* "Boolean(opts && opts.skip)"))
+           (skipRaw (and opts (get opts :skip)))
+           (skip (js* "Boolean(skipRaw)"))
+           (skipReason (if (= (js* "typeof skipRaw") "string") skipRaw ""))
            (timeoutMs (if (and opts (= (js* "typeof opts.timeout") "number") (> (get opts :timeout) 0))
                         (get opts :timeout)
                         10000)))
       (js-call (get currentSuite :tests) :push
                (js-object
                  :name (globalThis.String name)
+                 :module currentModule
                  :fn fn
                  :skip skip
+                 :skipReason skipReason
                  :timeoutMs timeoutMs))))
 
   (defun collectHooks (suite key reverseOrder)
@@ -109,12 +124,164 @@
     (cond
       ((and err (= (js* "typeof err") "object"))
        (js-object
+         :type (if (get err :name) (globalThis.String (get err :name)) "Error")
          :message (if (get err :message)
                     (globalThis.String (get err :message))
                     (globalThis.String err))
          :stack (if (get err :stack) (globalThis.String (get err :stack)) "")))
       (t
-       (js-object :message (globalThis.String err) :stack ""))))
+       (js-object :type "Error" :message (globalThis.String err) :stack ""))))
+
+  (defun makeTestId (modUrl suiteName tName)
+    (str (or modUrl "") "::" (or suiteName "") "::" (or tName "")))
+
+  (defun collectSuites ()
+    (let ((queue (js-array rootSuite))
+          (out (js-array))
+          (qi 0))
+      (while (< qi (js-length queue))
+        (let* ((suite (aref queue qi))
+               (children (get suite :children))
+               (ci 0))
+          (js-call out :push suite)
+          (while (< ci (js-length children))
+            (js-call queue :push (aref children ci))
+            (setq ci (1+ ci))))
+        (setq qi (1+ qi)))
+      out))
+
+  (defun collectAllEntries ()
+    (let ((suites (collectSuites))
+          (entries (js-array))
+          (si 0))
+      (while (< si (js-length suites))
+        (let* ((suite (aref suites si))
+               (suiteName (fullSuiteName suite))
+               (tests (get suite :tests))
+               (ti 0))
+          (while (< ti (js-length tests))
+            (let* ((entry (aref tests ti))
+                   (tName (get entry :name))
+                   (modUrl (or (get entry :module) (get suite :module) "")))
+              (js-call entries :push
+                       (js-object
+                         :id (makeTestId modUrl suiteName tName)
+                         :module modUrl
+                         :suite suiteName
+                         :name tName
+                         :suiteObj suite
+                         :entry entry)))
+            (setq ti (1+ ti))))
+        (setq si (1+ si)))
+      entries))
+
+  (defun discoverTests ()
+    (let ((entries (collectAllEntries))
+          (out (js-array))
+          (i 0))
+      (while (< i (js-length entries))
+        (let* ((item (aref entries i))
+               (entry (get item :entry)))
+          (js-call out :push
+                   (js-object
+                     :id (get item :id)
+                     :module (get item :module)
+                     :suite (get item :suite)
+                     :name (get item :name)
+                     :skip (get entry :skip)
+                     :skipReason (or (get entry :skipReason) ""))))
+        (setq i (1+ i)))
+      out))
+
+  (defun executeEntry (suiteObj entry defaultTimeout)
+    (let ((runner (async ()
+                    (let* ((suiteName (fullSuiteName suiteObj))
+                           (tName (get entry :name))
+                           (modUrl (or (get entry :module) (get suiteObj :module) ""))
+                           (tTimeout (or (get entry :timeoutMs) defaultTimeout))
+                           (startedAt (nowMs))
+                           (tFailed false)
+                           (hookError false)
+                           (tErr nil))
+                      (if (get entry :skip)
+                        (js-object
+                          :id (makeTestId modUrl suiteName tName)
+                          :module modUrl
+                          :suite suiteName
+                          :name tName
+                          :status "skipped"
+                          :skipReason (or (get entry :skipReason) "")
+                          :durationMs 0)
+                        (let ((beforeHooks (collectHooks suiteObj "beforeHooks" false))
+                              (afterHooks (collectHooks suiteObj "afterHooks" t)))
+                          (try
+                            (let ((bi 0))
+                              (while (< bi (js-length beforeHooks))
+                                (try
+                                  (await (runWithTimeout (aref beforeHooks bi) tTimeout (str "beforeEach: " tName)))
+                                  (catch bErr
+                                    (setq hookError t)
+                                    (throw bErr)))
+                                (setq bi (1+ bi))))
+                            (await (runWithTimeout (get entry :fn) tTimeout tName))
+                            (catch err
+                              (setq tFailed t)
+                              (setq tErr err))
+                            (finally
+                              (let ((ai 0))
+                                (while (< ai (js-length afterHooks))
+                                  (try
+                                    (await (runWithTimeout (aref afterHooks ai) tTimeout (str "afterEach: " tName)))
+                                    (catch aErr
+                                      (unless tFailed
+                                        (setq tFailed t)
+                                        (setq hookError t)
+                                        (setq tErr aErr))))
+                                  (setq ai (1+ ai))))))
+                          (let ((durationMs (js-call globalThis.Math :max 0 (- (nowMs) startedAt))))
+                            (if tFailed
+                              (let* ((info (formatError tErr))
+                                     (isAssert (and (not hookError)
+                                                    (= (get info :type) "AssertionError"))))
+                                (js-object
+                                  :id (makeTestId modUrl suiteName tName)
+                                  :module modUrl
+                                  :suite suiteName
+                                  :name tName
+                                  :status (if isAssert "failed" "error")
+                                  :durationMs durationMs
+                                  :type (get info :type)
+                                  :message (get info :message)
+                                  :stack (get info :stack)))
+                              (js-object
+                                :id (makeTestId modUrl suiteName tName)
+                                :module modUrl
+                                :suite suiteName
+                                :name tName
+                                :status "passed"
+                                :durationMs durationMs)))))))))
+      (funcall runner)))
+
+  (defun runTestById (id options)
+    (let ((runner (async ()
+                    (let* ((opts (or options (js-object)))
+                           (defaultTimeout (if (= (js* "typeof opts.timeoutMs") "number")
+                                             (get opts :timeoutMs)
+                                             10000))
+                           (entries (collectAllEntries))
+                           (found nil)
+                           (i 0))
+                      (while (and (not found) (< i (js-length entries)))
+                        (let ((item (aref entries i)))
+                          (when (= (get item :id) id)
+                            (setq found item)))
+                        (setq i (1+ i)))
+                      (unless found
+                        (throw (new globalThis.Error (str "Unknown test id: " id))))
+                      (await (executeEntry (get found :suiteObj)
+                                           (get found :entry)
+                                           defaultTimeout))))))
+      (funcall runner)))
 
   (defun runAllSuites (options)
     (let ((runner (async ()
@@ -122,89 +289,71 @@
                            (defaultTimeout (if (= (js* "typeof opts.timeoutMs") "number")
                                              (get opts :timeoutMs)
                                              10000))
-                           (startedAt (js-call globalThis.Date :now))
+                           (startedAt (nowMs))
                            (suiteResults (js-array))
                            (failures (js-array))
                            (totalPassed 0)
                            (totalFailed 0)
+                           (totalErrors 0)
                            (totalSkipped 0)
-                           (queue (js-array rootSuite))
-                           (qi 0))
-                      (while (< qi (js-length queue))
-                        (let* ((suite (aref queue qi))
+                           (suites (collectSuites))
+                           (si 0))
+                      (while (< si (js-length suites))
+                        (let* ((suite (aref suites si))
                                (tests (get suite :tests))
-                               (children (get suite :children))
                                (suiteName (fullSuiteName suite))
                                (suitePassed 0)
                                (suiteFailed 0)
+                               (suiteErrors 0)
                                (suiteSkipped 0)
-                               (beforeHooks (collectHooks suite "beforeHooks" false))
-                               (afterHooks (collectHooks suite "afterHooks" t))
+                               (cases (js-array))
                                (ti 0))
                           (while (< ti (js-length tests))
                             (let* ((entry (aref tests ti))
-                                   (tName (get entry :name))
-                                   (tTimeout (or (get entry :timeoutMs) defaultTimeout))
-                                   (tFailed false)
-                                   (tErr nil))
-                              (if (get entry :skip)
-                                (progn
-                                  (setq suiteSkipped (1+ suiteSkipped))
-                                  (setq totalSkipped (1+ totalSkipped)))
-                                (progn
-                                  (try
-                                    (let ((bi 0))
-                                      (while (< bi (js-length beforeHooks))
-                                        (await (runWithTimeout (aref beforeHooks bi) tTimeout (str "beforeEach: " tName)))
-                                        (setq bi (1+ bi))))
-                                    (await (runWithTimeout (get entry :fn) tTimeout tName))
-                                    (catch err
-                                      (setq tFailed t)
-                                      (setq tErr err))
-                                    (finally
-                                      (let ((ai 0))
-                                        (while (< ai (js-length afterHooks))
-                                          (try
-                                            (await (runWithTimeout (aref afterHooks ai) tTimeout (str "afterEach: " tName)))
-                                            (catch aErr
-                                              (unless tFailed
-                                                (setq tFailed t)
-                                                (setq tErr aErr))))
-                                          (setq ai (1+ ai))))))
-                                  (if tFailed
-                                    (let ((info (formatError tErr)))
-                                      (setq suiteFailed (1+ suiteFailed))
-                                      (setq totalFailed (1+ totalFailed))
-                                      (js-call failures :push
-                                               (js-object
-                                                 :suite suiteName
-                                                 :name tName
-                                                 :message (get info :message)
-                                                 :stack (get info :stack))))
-                                    (progn
-                                      (setq suitePassed (1+ suitePassed))
-                                      (setq totalPassed (1+ totalPassed)))))))
+                                   (res (await (executeEntry suite entry defaultTimeout)))
+                                   (status (get res :status)))
+                              (js-call cases :push res)
+                              (cond
+                                ((= status "skipped")
+                                 (setq suiteSkipped (1+ suiteSkipped))
+                                 (setq totalSkipped (1+ totalSkipped)))
+                                ((= status "passed")
+                                 (setq suitePassed (1+ suitePassed))
+                                 (setq totalPassed (1+ totalPassed)))
+                                (t
+                                 (setq suiteFailed (1+ suiteFailed))
+                                 (setq totalFailed (1+ totalFailed))
+                                 (when (= status "error")
+                                   (setq suiteErrors (1+ suiteErrors))
+                                   (setq totalErrors (1+ totalErrors)))
+                                 (js-call failures :push
+                                          (js-object
+                                            :suite suiteName
+                                            :name (get res :name)
+                                            :type (get res :type)
+                                            :message (get res :message)
+                                            :stack (get res :stack))))))
                             (setq ti (1+ ti)))
                           (when (> (+ suitePassed suiteFailed suiteSkipped) 0)
                             (js-call suiteResults :push
                                      (js-object
                                        :name (if (= suiteName "") "(top-level)" suiteName)
+                                       :module (or (get suite :module) "")
                                        :passed suitePassed
                                        :failed suiteFailed
-                                       :skipped suiteSkipped)))
-                          (let ((ci 0))
-                            (while (< ci (js-length children))
-                              (js-call queue :push (aref children ci))
-                              (setq ci (1+ ci)))))
-                        (setq qi (1+ qi)))
+                                       :errors suiteErrors
+                                       :skipped suiteSkipped
+                                       :cases cases))))
+                        (setq si (1+ si)))
                       (let ((total (+ totalPassed totalFailed totalSkipped)))
                         (js-object
                           :ok (and (= totalFailed 0) (> (+ totalPassed totalSkipped) 0))
                           :total total
                           :passed totalPassed
                           :failed totalFailed
+                          :errors totalErrors
                           :skipped totalSkipped
-                          :durationMs (- (js-call globalThis.Date :now) startedAt)
+                          :durationMs (js-call globalThis.Math :max 0 (- (nowMs) startedAt))
                           :suites suiteResults
                           :failures failures))))))
       (funcall runner)))
@@ -214,6 +363,7 @@
     (put rootSuite :afterHooks (js-array))
     (put rootSuite :tests (js-array))
     (put rootSuite :children (js-array))
-    (setq currentSuite rootSuite))
+    (setq currentSuite rootSuite)
+    (setq currentModule ""))
 
-  (export describe test beforeEach afterEach runAllSuites resetSuites))
+  (export describe test beforeEach afterEach setCurrentModule discoverTests runTestById runAllSuites resetSuites))

@@ -28,6 +28,14 @@
 (require 'webx)
 (require 'webx-build)
 (require 'webx-server)
+(require 'webx-test-cdp)
+
+(declare-function cdp-browser-close-page "cdp" (page))
+(declare-function cdp-browser-open-page "cdp" (transport &rest args))
+(declare-function cdp-page-clear-errors "cdp" (page))
+(declare-function cdp-page-errors "cdp" (page))
+(declare-function cdp-page-eval "cdp" (page expression &rest args))
+(declare-function cdp-page-wait-until "cdp" (page predicate &rest args))
 
 (defgroup webx-test-browser nil
   "Headless Chromium unit test runner for webx frontends."
@@ -95,15 +103,19 @@ When nil, searches PATH for `chromium', `chromium-browser', and
     (setq out (replace-regexp-in-string "<" "&lt;" out t t))
     (replace-regexp-in-string ">" "&gt;" out t t)))
 
-(defun webx-test-browser--runner-html (token)
+(defun webx-test-browser--runner-html (&optional token)
   "Return the minimal HTML document that boots the browser test harness.
-Embeds TOKEN in a meta tag read by `test-harness.mjs'."
+When TOKEN is non-nil, embeds it in a meta tag to trigger legacy
+HTTP-POST reporting; when nil, the harness exposes `globalThis.__webxTest'
+for direct CDP driving."
   (concat
    "<!doctype html>\n"
    "<html lang=\"en\"><head><meta charset=\"utf-8\">\n"
-   "<meta name=\"webx-test-token\" content=\""
-   (webx-test-browser--html-escape token)
-   "\">\n"
+   (if token
+       (concat "<meta name=\"webx-test-token\" content=\""
+               (webx-test-browser--html-escape token)
+               "\">\n")
+     "")
    "<title>webx frontend tests</title>\n"
    "</head><body>\n"
    "<script type=\"module\" src=\"/__webx_test/test-harness.mjs\"></script>\n"
@@ -143,18 +155,16 @@ Embeds TOKEN in a meta tag read by `test-harness.mjs'."
         (error
          (webx-error 400 (error-message-string err)))))))
 
-(defun webx-test-browser--make-routes (config)
-  "Build `webx-server' route table for browser unit test runner CONFIG.
-CONFIG is a plist with `:token', `:modules', `:shim-dir', `:dist-dir',
-`:test-dist-dir', `:test-mjs-dir', `:on-done', and `:on-error'."
+(defun webx-test-browser--make-static-routes (config)
+  "Build static-only `webx-server' routes for browser test CONFIG.
+CONFIG is a plist with `:token' (optional), `:modules', `:shim-dir',
+`:dist-dir', `:test-dist-dir', and `:test-mjs-dir'."
   (let ((token (plist-get config :token))
         (modules (plist-get config :modules))
         (shim-dir (plist-get config :shim-dir))
         (dist-dir (plist-get config :dist-dir))
         (test-dist-dir (plist-get config :test-dist-dir))
-        (test-mjs-dir (plist-get config :test-mjs-dir))
-        (on-done (plist-get config :on-done))
-        (on-error (plist-get config :on-error)))
+        (test-mjs-dir (plist-get config :test-mjs-dir)))
     (append
      (list
       (webx-route 'GET "/"
@@ -163,15 +173,12 @@ CONFIG is a plist with `:token', `:modules', `:shim-dir', `:dist-dir',
       (webx-route 'GET "/__webx_test/manifest.json"
                   (lambda (_req)
                     (webx-json (list :modules (vconcat modules)))))
-      (webx-route 'POST "/__webx_test/done"
-                  (webx-test-browser--make-post-handler token on-done))
-      (webx-route 'POST "/__webx_test/error"
-                  (webx-test-browser--make-post-handler token on-error))
       (webx-route 'GET "/__webx_test/*path"
                   (webx-static-handler shim-dir :cache-control "no-store")))
      (when (and dist-dir (file-directory-p dist-dir))
        (list (webx-route 'GET "/assets/dist/*path"
-                         (webx-static-handler dist-dir :cache-control "no-store"))))
+                         (webx-static-handler dist-dir
+                                              :cache-control "no-store"))))
      (when (and test-dist-dir (file-directory-p test-dist-dir))
        (list (webx-route 'GET "/assets/test-dist/*path"
                          (webx-static-handler test-dist-dir
@@ -180,6 +187,21 @@ CONFIG is a plist with `:token', `:modules', `:shim-dir', `:dist-dir',
        (list (webx-route 'GET "/test/frontend/*path"
                          (webx-static-handler test-mjs-dir
                                               :cache-control "no-store")))))))
+
+(defun webx-test-browser--make-routes (config)
+  "Build `webx-server' route table for browser unit test runner CONFIG.
+Adds token-authenticated POST callbacks on top of
+`webx-test-browser--make-static-routes'."
+  (let ((token (plist-get config :token))
+        (on-done (plist-get config :on-done))
+        (on-error (plist-get config :on-error)))
+    (append
+     (list
+      (webx-route 'POST "/__webx_test/done"
+                  (webx-test-browser--make-post-handler token on-done))
+      (webx-route 'POST "/__webx_test/error"
+                  (webx-test-browser--make-post-handler token on-error)))
+     (webx-test-browser--make-static-routes config))))
 
 (defun webx-test-browser--format-report (result)
   "Format RESULT plist from `/__webx_test/done' into human-readable output."
@@ -325,37 +347,322 @@ Returns a plist `(:status done|error|exit|timeout :payload VAL :stderr STR)'."
         (goto-char (point-min))))
     (display-buffer buf)))
 
+(defun webx-test-browser--run-cdp-session (config timeout-seconds)
+  "Run one browser test session in CONFIG over the shared CDP transport.
+TIMEOUT-SECONDS bounds harness readiness and per-test execution.
+Returns a plist `(:status done|error :payload VAL :stderr STR)'."
+  (require 'cdp)
+  (let* ((routes (webx-test-browser--make-static-routes
+                  (plist-put (copy-sequence config) :token nil)))
+         (modules (plist-get config :modules))
+         (server nil)
+         (page nil))
+    (unwind-protect
+        (condition-case err
+            (progn
+              (setq server (webx-server-start :host "127.0.0.1"
+                                              :port 0
+                                              :routes routes))
+              (let* ((port (webx-server-port server))
+                     (url (format "http://127.0.0.1:%d/" port))
+                     (tr (webx-test-require-browser))
+                     (timeout-ms (round (* (max 1.0 (float timeout-seconds))
+                                           1000.0))))
+                (setq page (cdp-browser-open-page tr :url url))
+                (cdp-page-wait-until
+                 page
+                 (lambda ()
+                   (eq (cdp-page-eval page "Boolean(globalThis.__webxTest)") t))
+                 :timeout timeout-seconds)
+                (cdp-page-eval
+                 page
+                 (format "globalThis.__webxTest.loadModules(%s)"
+                         (json-encode (vconcat modules)))
+                 :await-promise t)
+                (let ((result
+                       (cdp-page-eval
+                        page
+                        (format "globalThis.__webxTest.runAllSuites({timeoutMs:%d})"
+                                timeout-ms)
+                        :await-promise t)))
+                  (list :status 'done
+                        :payload result
+                        :stderr (string-join (cdp-page-errors page) "\n")))))
+          (error
+           (list :status 'error
+                 :payload (list :phase "cdp"
+                                :module ""
+                                :message (error-message-string err)
+                                :stack "")
+                 :stderr (if page
+                             (string-join (cdp-page-errors page) "\n")
+                           ""))))
+      (when page
+        (ignore-errors (cdp-browser-close-page page)))
+      (when server
+        (ignore-errors (webx-server-stop server))))))
+
+(defun webx-test-browser--scan-form (form suite-path mod-url)
+  "Walk one Eliscript FORM under SUITE-PATH for MOD-URL and return specs."
+  (when (consp form)
+    (pcase (car form)
+      ('module
+       (webx-test-browser--scan-forms (cddr form) suite-path mod-url))
+      ('describe
+       (let* ((raw-suite (cadr form))
+              (next-suite (cond
+                           ((not (stringp raw-suite)) suite-path)
+                           ((string-empty-p suite-path) raw-suite)
+                           (t (concat suite-path " > " raw-suite)))))
+         (cl-mapcan
+          (lambda (sub)
+            (when (consp sub)
+              (let ((body (if (eq (car sub) 'lambda) (cddr sub) (list sub))))
+                (webx-test-browser--scan-forms body next-suite mod-url))))
+          (cddr form))))
+      ('test
+       (when (stringp (cadr form))
+         (let ((raw-name (cadr form)))
+           (list (list :id (concat mod-url "::" suite-path "::" raw-name)
+                       :module mod-url
+                       :suite suite-path
+                       :name raw-name))))))))
+
+(defun webx-test-browser--scan-forms (forms suite-path mod-url)
+  "Walk Eliscript FORMS under SUITE-PATH for MOD-URL and return test specs."
+  (cl-mapcan (lambda (form)
+               (webx-test-browser--scan-form form suite-path mod-url))
+             forms))
+
+(defun webx-test-browser-scan-eli-tests (file)
+  "Statically scan Eliscript test FILE for literal `(test \"...\")' entries.
+Uses `read' without evaluating FILE or launching Chromium.  Returns a
+list of plists `(:id :module :suite :name)'."
+  (let* ((base (file-name-nondirectory file))
+         (stem (replace-regexp-in-string "\\.eli\\'" "" base))
+         (mod-url (concat "/assets/test-dist/" stem ".mjs"))
+         (forms nil))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (goto-char (point-min))
+      (condition-case nil
+          (while t
+            (push (read (current-buffer)) forms))
+        (end-of-file nil)))
+    (webx-test-browser--scan-forms (nreverse forms) "" mod-url)))
+
+(defun webx-test-browser--stop-cdp-env (env)
+  "Tear down a persistent CDP unit-test environment plist ENV."
+  (when env
+    (let ((page (plist-get env :page))
+          (server (plist-get env :server))
+          (stage-dir (plist-get env :stage-dir))
+          (shim-dir (plist-get env :shim-dir)))
+      (when page
+        (ignore-errors (cdp-browser-close-page page)))
+      (when server
+        (ignore-errors (webx-server-stop server)))
+      (webx-test-browser--remove-dir stage-dir)
+      (webx-test-browser--remove-dir shim-dir))))
+
+(defun webx-test-browser--start-cdp-env (directory &optional skip-build timeout)
+  "Start a shared static server and CDP page loaded with tests in DIRECTORY.
+Builds `assets/dist/' and `assets/test-dist/' unless SKIP-BUILD is non-nil
+and staged outputs already exist.  TIMEOUT defaults to
+`webx-test-browser-timeout'.  Returns a plist for
+`webx-test-browser--run-single-cdp-test' and
+`webx-test-browser--stop-cdp-env'."
+  (require 'cdp)
+  (let* ((root (expand-file-name (or directory default-directory)))
+         (secs (or timeout webx-test-browser-timeout))
+         (shim-dir (make-temp-file "webx-test-shims-" t))
+         (stage-dir (make-temp-file "webx-test-stage-" t))
+         (env (list :shim-dir shim-dir :stage-dir stage-dir)))
+    (condition-case err
+        (let* ((staged (webx-build-stage-browser-tests root stage-dir skip-build))
+               (modules (plist-get staged :modules)))
+          (unless modules
+            (error "No browser test modules staged for %s" root))
+          (webx-build-browser-test-shims shim-dir)
+          (let* ((routes (webx-test-browser--make-static-routes
+                          (list :modules modules
+                                :shim-dir shim-dir
+                                :dist-dir (plist-get staged :dist-dir)
+                                :test-dist-dir (plist-get staged :test-dist-dir)
+                                :test-mjs-dir (plist-get staged :test-mjs-dir))))
+                 (server (webx-server-start :host "127.0.0.1"
+                                            :port 0
+                                            :routes routes))
+                 (url (format "http://127.0.0.1:%d/" (webx-server-port server)))
+                 (tr (webx-test-require-browser))
+                 (page nil))
+            (setq env (plist-put env :server server))
+            (setq page (cdp-browser-open-page tr :url url))
+            (setq env (plist-put env :page page))
+            (cdp-page-wait-until
+             page
+             (lambda ()
+               (eq (cdp-page-eval page "Boolean(globalThis.__webxTest)") t))
+             :timeout secs)
+            (cdp-page-eval
+             page
+             (format "globalThis.__webxTest.loadModules(%s)"
+                     (json-encode (vconcat modules)))
+             :await-promise t)
+            (plist-put env :timeout secs)))
+      (error
+       (webx-test-browser--stop-cdp-env env)
+       (signal (car err) (cdr err))))))
+
+(defun webx-test-browser--run-single-cdp-test (env test-id)
+  "Run TEST-ID in CDP unit-test ENV and report outcome to ERT."
+  (require 'cdp)
+  (let* ((page (plist-get env :page))
+         (timeout-ms (round (* (max 1.0 (float (or (plist-get env :timeout)
+                                                   webx-test-browser-timeout)))
+                               1000.0)))
+         (_ (cdp-page-clear-errors page))
+         (res (cdp-page-eval
+               page
+               (format "globalThis.__webxTest.runTestById(%s,{timeoutMs:%d})"
+                       (json-encode test-id) timeout-ms)
+               :await-promise t))
+         (status (plist-get res :status))
+         (errs (cdp-page-errors page)))
+    (cond
+     ((equal status "passed")
+      (when errs
+        (ert-fail (format "Uncaught browser errors: %s"
+                          (string-join errs "\n"))))
+      t)
+     ((equal status "skipped")
+      (ert-skip (let ((reason (plist-get res :skipReason)))
+                  (if (and (stringp reason) (not (string-empty-p reason)))
+                      reason
+                    "Skipped in browser test"))))
+     (t
+      (let ((type (or (plist-get res :type) "Error"))
+            (msg (or (plist-get res :message) "Test failed"))
+            (stack (or (plist-get res :stack) "")))
+        (ert-fail (string-trim
+                   (format "%s: %s%s%s"
+                           type msg
+                           (if (string-empty-p stack) "" (concat "\n" stack))
+                           (if errs
+                               (concat "\nUncaught errors:\n"
+                                       (string-join errs "\n"))
+                             "")))))))))
+
 ;;;###autoload
-(cl-defun webx-test-frontend-browser (&optional directory &key timeout-seconds skip-build)
+(defmacro webx-test-define-frontend-suite (suite-name &rest args)
+  "Register one `ert-deftest' per literal `(test \"...\")' in `.test.eli'.
+SUITE-NAME is a symbol prefix for generated tests and helpers.  ARGS
+accepts `:root' (default `default-directory'), `:skip-build', and
+`:timeout-seconds'.  Tests are discovered statically at load time via
+`webx-test-browser-scan-eli-tests' without launching Chromium; the
+shared CDP session starts lazily when the first test executes."
+  (declare (indent 1))
+  (let* ((root-form (or (plist-get args :root) 'default-directory))
+         (skip-build (plist-get args :skip-build))
+         (timeout (plist-get args :timeout-seconds))
+         (root-val (expand-file-name (eval root-form t)))
+         (test-dir (expand-file-name "test/frontend" root-val))
+         (eli-files (and (file-directory-p test-dir)
+                         (sort (directory-files test-dir t "\\.test\\.eli\\'")
+                               #'string<)))
+         (prefix (symbol-name suite-name))
+         (env-var (intern (format "%s--cdp-env" prefix)))
+         (cleanup-fn (intern (format "%s--cdp-cleanup" prefix)))
+         (ensure-fn (intern (format "%s--ensure-cdp" prefix)))
+         (forms nil))
+    (dolist (file eli-files)
+      (let* ((mod-slug (webx-test-cdp--slugify-case-name
+                        (replace-regexp-in-string
+                         "\\.test\\.eli\\'" ""
+                         (file-name-nondirectory file))))
+             (specs (webx-test-browser-scan-eli-tests file))
+             (width (max 2 (length (number-to-string (length specs)))))
+             (idx-fmt (format "%%0%dd" width))
+             (idx 0))
+        (dolist (spec specs)
+          (setq idx (1+ idx))
+          (let* ((test-id (plist-get spec :id))
+                 (t-name (plist-get spec :name))
+                 (t-slug (webx-test-cdp--slugify-case-name t-name))
+                 (test-sym (intern (format "%s-%s-%s-%s"
+                                           prefix mod-slug
+                                           (format idx-fmt idx) t-slug)))
+                 (doc (format "Run %s (%s): %s."
+                              prefix mod-slug t-name)))
+            (push
+             `(ert-deftest ,test-sym ()
+                ,doc
+                (skip-unless (webx-test-cdp-chrome-available-p))
+                (let ((env (,ensure-fn)))
+                  (webx-test-browser--run-single-cdp-test env ,test-id)))
+             forms)))))
+    `(progn
+       (defvar ,env-var nil
+         ,(format "Shared CDP unit-test environment for `%s'." prefix))
+       (defun ,cleanup-fn ()
+         ,(format "Tear down CDP unit-test environment for `%s'." prefix)
+         (let ((env ,env-var))
+           (setq ,env-var nil)
+           (when (plist-get env :server)
+             (webx-test-browser--stop-cdp-env env))))
+       (defun ,ensure-fn ()
+         ,(format "Lazily start and return CDP unit-test env for `%s'." prefix)
+         (add-hook 'kill-emacs-hook #',cleanup-fn)
+         (when-let* ((err (plist-get ,env-var :error)))
+           (signal (car err) (cdr err)))
+         (if (plist-get ,env-var :page)
+             ,env-var
+           (condition-case err
+               (setq ,env-var
+                     (webx-test-browser--start-cdp-env
+                      ,root-val ,skip-build ,timeout))
+             (error
+              (setq ,env-var (list :error err))
+              (signal (car err) (cdr err))))))
+       ,@(nreverse forms))))
+
+;;;###autoload
+(cl-defun webx-test-frontend-browser (&optional directory &key timeout-seconds skip-build (transport 'auto))
   "Run frontend unit tests in DIRECTORY inside headless Chromium.
 Compiles browser test shims on demand, stages browser-rewritten test copies
 without mutating `assets/test-dist/', serves them via an ephemeral loopback
-`webx-server', and reports results.  Requires only Emacs and Chromium (no
-Node.js or Playwright).  TIMEOUT-SECONDS defaults to
+`webx-server', and reports results.  TIMEOUT-SECONDS defaults to
 `webx-test-browser-timeout'.  Skips rebuilding `assets/dist/' when
-SKIP-BUILD is non-nil."
+SKIP-BUILD is non-nil.  TRANSPORT may be `auto' (use `cdp' when loadable,
+otherwise HTTP-POST), `cdp', or `post'."
   (interactive (list (read-directory-name "Frontend project directory: ")
                      :skip-build current-prefix-arg))
   (let* ((root (expand-file-name (or directory default-directory)))
          (timeout (or timeout-seconds webx-test-browser-timeout))
-         (chrome (webx-test-browser--find-chrome))
+         (use-cdp (pcase transport
+                    ('cdp t)
+                    ('post nil)
+                    ('auto (and (webx-test-cdp-chrome-available-p) t))
+                    (_ (user-error "Unsupported :transport %S" transport))))
+         (chrome (unless use-cdp (webx-test-browser--find-chrome)))
          (shim-dir (make-temp-file "webx-test-shims-" t))
          (stage-dir (make-temp-file "webx-test-stage-" t))
-         (token (webx-test-browser--generate-token)))
+         (token (unless use-cdp (webx-test-browser--generate-token))))
     (unwind-protect
         (let* ((staged (webx-build-stage-browser-tests root stage-dir skip-build))
                (modules (plist-get staged :modules)))
           (unless modules
             (error "No browser test modules staged for %s" root))
           (webx-build-browser-test-shims shim-dir)
-          (let* ((outcome (webx-test-browser--run-session
-                           (list :token token
-                                 :modules modules
-                                 :shim-dir shim-dir
-                                 :dist-dir (plist-get staged :dist-dir)
-                                 :test-dist-dir (plist-get staged :test-dist-dir)
-                                 :test-mjs-dir (plist-get staged :test-mjs-dir))
-                           timeout chrome))
+          (let* ((config (list :token token
+                               :modules modules
+                               :shim-dir shim-dir
+                               :dist-dir (plist-get staged :dist-dir)
+                               :test-dist-dir (plist-get staged :test-dist-dir)
+                               :test-mjs-dir (plist-get staged :test-mjs-dir)))
+                 (outcome (if use-cdp
+                              (webx-test-browser--run-cdp-session config timeout)
+                            (webx-test-browser--run-session config timeout chrome)))
                  (status (plist-get outcome :status))
                  (payload (plist-get outcome :payload))
                  (stderr (string-trim (or (plist-get outcome :stderr) ""))))

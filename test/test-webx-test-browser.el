@@ -348,8 +348,110 @@ test(\"never resolves\", () => new Promise(() => {}));
 
 (ert-deftest webx-test-browser-runs-webx-frontend-suites ()
   (skip-unless (test-wtb--chrome-available-p))
-  (let ((report (webx-test-frontend-browser test-wtb--root :skip-build t)))
+  (let ((report (webx-test-frontend-browser test-wtb--root
+                                            :skip-build t
+                                            :transport 'post)))
     (should (string-match-p "46/46 passed, 0 failed" report))))
+
+(ert-deftest webx-test-browser-runs-webx-frontend-suites-via-cdp ()
+  (skip-unless (webx-test-cdp-chrome-available-p))
+  (let ((report (webx-test-frontend-browser test-wtb--root
+                                            :skip-build t
+                                            :transport 'cdp)))
+    (should (string-match-p "46/46 passed, 0 failed" report))))
+
+(ert-deftest webx-test-browser-scan-eli-tests-finds-all-webx-cases ()
+  (let* ((dir (expand-file-name "test/frontend" test-wtb--root))
+         (files (sort (directory-files dir t "\\.test\\.eli\\'") #'string<))
+         (all (cl-mapcan #'webx-test-browser-scan-eli-tests files)))
+    (should (= (length all) 46))
+    (let ((fuzzy (seq-find (lambda (s)
+                             (equal (plist-get s :module)
+                                    "/assets/test-dist/fuzzy.test.mjs"))
+                           all)))
+      (should fuzzy)
+      (should (equal (plist-get fuzzy :suite) "webx.fuzzy"))
+      (should (string-prefix-p "/assets/test-dist/fuzzy.test.mjs::webx.fuzzy::"
+                               (plist-get fuzzy :id))))))
+
+(ert-deftest webx-test-browser-define-frontend-suite-runs-via-ert ()
+  (let* ((tmp (make-temp-file "webx-fe-suite-" t))
+         (fe-dir (expand-file-name "test/frontend" tmp))
+         (seen-ids nil)
+         (env-starts 0))
+    (unwind-protect
+        (progn
+          (make-directory fe-dir t)
+          (with-temp-file (expand-file-name "sample.test.eli" fe-dir)
+            (insert "(module sample.test\n"
+                    "  (describe \"sample\"\n"
+                    "    (lambda ()\n"
+                    "      (test \"first\" (lambda () t))\n"
+                    "      (test \"second\" (lambda () t)))))\n"))
+          (eval `(webx-test-define-frontend-suite webx-test-wtb--sample-fe
+                   :root ,tmp
+                   :skip-build t)
+                t)
+          (let ((names (sort (mapcar #'ert-test-name
+                                     (ert-select-tests
+                                      "^webx-test-wtb--sample-fe-sample-" t))
+                             #'string<)))
+            (should (equal names
+                           '(webx-test-wtb--sample-fe-sample-01-first
+                             webx-test-wtb--sample-fe-sample-02-second)))
+            (unwind-protect
+                (cl-letf (((symbol-function 'webx-test-cdp-chrome-available-p)
+                           (lambda () t))
+                          ((symbol-function 'webx-test-browser--start-cdp-env)
+                           (lambda (&rest _args)
+                             (setq env-starts (1+ env-starts))
+                             (list :page 'fake-page :server 'fake-srv)))
+                          ((symbol-function 'webx-test-browser--stop-cdp-env)
+                           #'ignore)
+                          ((symbol-function 'webx-test-browser--run-single-cdp-test)
+                           (lambda (_env id)
+                             (push id seen-ids)
+                             t)))
+                  (let ((stats (ert-run-tests-batch
+                                "^webx-test-wtb--sample-fe-sample-")))
+                    (should (= (ert-stats-completed-expected stats) 2))
+                    (should (= env-starts 1))
+                    (should (= (length seen-ids) 2))
+                    (should (string-suffix-p "::sample::first"
+                                             (car (last seen-ids))))))
+              (dolist (sym names)
+                (ert-delete-test sym))
+              (fmakunbound 'webx-test-wtb--sample-fe--cdp-cleanup)
+              (fmakunbound 'webx-test-wtb--sample-fe--ensure-cdp)
+              (makunbound 'webx-test-wtb--sample-fe--cdp-env)
+              (remove-hook 'kill-emacs-hook
+                           #'webx-test-wtb--sample-fe--cdp-cleanup))))
+      (delete-directory tmp t))))
+
+(ert-deftest webx-test-browser-single-cdp-test-maps-outcomes ()
+  (cl-letf (((symbol-function 'require) (lambda (f &rest _) f))
+            ((symbol-function 'cdp-page-clear-errors) #'ignore)
+            ((symbol-function 'cdp-page-errors) (lambda (_p) nil))
+            ((symbol-function 'cdp-page-eval)
+             (lambda (_p _expr &rest _args)
+               '(:status "passed"))))
+    (should (webx-test-browser--run-single-cdp-test '(:page fake) "id-1")))
+  (cl-letf (((symbol-function 'require) (lambda (f &rest _) f))
+            ((symbol-function 'cdp-page-clear-errors) #'ignore)
+            ((symbol-function 'cdp-page-errors) (lambda (_p) nil))
+            ((symbol-function 'cdp-page-eval)
+             (lambda (_p _expr &rest _args)
+               '(:status "skipped" :skipReason "pending"))))
+    (should-error (webx-test-browser--run-single-cdp-test '(:page fake) "id-2")
+                  :type 'ert-test-skipped))
+  (cl-letf (((symbol-function 'require) (lambda (f &rest _) f))
+            ((symbol-function 'cdp-page-clear-errors) #'ignore)
+            ((symbol-function 'cdp-page-errors) (lambda (_p) nil))
+            ((symbol-function 'cdp-page-eval)
+             (lambda (_p _expr &rest _args)
+               '(:status "failed" :type "AssertionError" :message "nope"))))
+    (should-error (webx-test-browser--run-single-cdp-test '(:page fake) "id-3")
+                  :type 'ert-test-failed)))
 
 (provide 'test-webx-test-browser)
 ;;; test-webx-test-browser.el ends here

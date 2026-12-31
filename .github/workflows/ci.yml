@@ -81,4 +81,4 @@ jobs:
           skip-build: "true"
           test-frontend: "true"
           test-cdp: "false"
-          dependencies: "web-server logx uuidgen"
+          dependencies: "web-server logx uuidgen cdp"

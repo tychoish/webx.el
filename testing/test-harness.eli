@@ -1,5 +1,5 @@
 (module webx.test.harness
-  (import "./test-shim.eli" runAllSuites)
+  (import "./test-shim.eli" setCurrentModule discoverTests runTestById runAllSuites resetSuites)
 
   (defvar reported false)
 
@@ -73,11 +73,14 @@
                             (let ((i 0))
                               (while (and (not failed) (< i (js-length modules)))
                                 (let ((modUrl (aref modules i)))
+                                  (setCurrentModule modUrl)
                                   (try
                                     (await (js* "import(modUrl)"))
                                     (catch err
                                       (setq failed t)
-                                      (await (reportError token err "import" modUrl)))))
+                                      (await (reportError token err "import" modUrl)))
+                                    (finally
+                                      (setCurrentModule ""))))
                                 (setq i (1+ i)))))))
                       (unless failed
                         (try
@@ -87,18 +90,41 @@
                             (await (reportError token err "run" "")))))))))
       (funcall runner)))
 
+  (defun loadModules (modules)
+    (let ((runner (async ()
+                    (resetSuites)
+                    (let ((i 0))
+                      (while (< i (js-length modules))
+                        (let ((modUrl (aref modules i)))
+                          (setCurrentModule modUrl)
+                          (try
+                            (await (js* "import(modUrl)"))
+                            (finally
+                              (setCurrentModule ""))))
+                        (setq i (1+ i))))
+                    (discoverTests))))
+      (funcall runner)))
+
   (defun run ()
+    (let ((api (js-object
+                 :loadModules loadModules
+                 :discoverTests discoverTests
+                 :runTestById runTestById
+                 :runAllSuites runAllSuites
+                 :resetSuites resetSuites)))
+      (put (js* "globalThis") :__webxTest api))
     (let ((token (readToken)))
-      (js-call globalThis.window :addEventListener "error"
-               (lambda (event)
-                 (let ((err (or (get event :error)
-                                (get event :message)
-                                "Uncaught window error")))
-                   (reportError token err "error" (get event :filename)))))
-      (js-call globalThis.window :addEventListener "unhandledrejection"
-               (lambda (event)
-                 (let ((reason (or (get event :reason) "Unhandled promise rejection")))
-                   (reportError token reason "unhandledrejection" ""))))
-      (loadAndRun token)))
+      (when (and token (not (= token "")))
+        (js-call globalThis.window :addEventListener "error"
+                 (lambda (event)
+                   (let ((err (or (get event :error)
+                                  (get event :message)
+                                  "Uncaught window error")))
+                     (reportError token err "error" (get event :filename)))))
+        (js-call globalThis.window :addEventListener "unhandledrejection"
+                 (lambda (event)
+                   (let ((reason (or (get event :reason) "Unhandled promise rejection")))
+                     (reportError token reason "unhandledrejection" ""))))
+        (loadAndRun token))))
 
   (run))

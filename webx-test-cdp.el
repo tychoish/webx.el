@@ -26,9 +26,59 @@
 (declare-function cdp-close "cdp")
 (declare-function cdp-find-chrome-executable "cdp")
 (declare-function cdp-launch "cdp")
+(declare-function cdp-page-clear-errors "cdp")
+(declare-function cdp-page-goto "cdp")
+(declare-function cdp-transport--alive-p "cdp")
 (declare-function webx-apps-start "webx-apps" (&rest args))
 (declare-function webx-server-port "webx-server" (server))
 (defvar webx-apps--server)
+
+(defvar webx-test--browser-transport nil
+  "Shared global `cdp-transport' used by `webx-test-require-browser'.")
+
+(defvar webx-test--browser-error nil
+  "Cached startup error `(SYMBOL . DATA)' from a failed `cdp-launch'.")
+
+(defvar webx-test--browser-cleanup-registered nil
+  "Non-nil once `webx-test-close-browser' is added to `kill-emacs-hook'.")
+
+(defun webx-test-close-browser ()
+  "Close the shared global CDP browser transport and clear cached state.
+Safe to call repeatedly or from `kill-emacs-hook'."
+  (let ((tr webx-test--browser-transport))
+    (setq webx-test--browser-transport nil
+          webx-test--browser-error nil)
+    (when (and tr (fboundp 'cdp-close))
+      (ignore-errors (cdp-close tr)))))
+
+(defun webx-test-reset-browser-state (page &optional base-url)
+  "Reset PAGE between tests by clearing errors and navigating to BASE-URL.
+BASE-URL defaults to \"about:blank\"."
+  (when page
+    (require 'cdp)
+    (cdp-page-clear-errors page)
+    (cdp-page-goto page (or base-url "about:blank"))))
+
+(defun webx-test-require-browser (&rest launch-args)
+  "Return the shared global CDP browser transport, launching it lazily.
+Loads `cdp' only on demand so runtime consumers remain free of it.
+Registers `webx-test-close-browser' on `kill-emacs-hook' and caches any
+startup error so later tests fail fast.  LAUNCH-ARGS pass to `cdp-launch'."
+  (require 'cdp)
+  (unless webx-test--browser-cleanup-registered
+    (add-hook 'kill-emacs-hook #'webx-test-close-browser)
+    (setq webx-test--browser-cleanup-registered t))
+  (when webx-test--browser-error
+    (signal (car webx-test--browser-error) (cdr webx-test--browser-error)))
+  (if (and webx-test--browser-transport
+           (cdp-transport--alive-p webx-test--browser-transport))
+      webx-test--browser-transport
+    (condition-case err
+        (setq webx-test--browser-transport
+              (apply #'cdp-launch launch-args))
+      (error
+       (setq webx-test--browser-error err)
+       (signal (car err) (cdr err))))))
 
 (defun webx-test-cdp-sigpipe-ignored-p ()
   "Return non-nil when SIGPIPE is ignored in the current process."
@@ -142,27 +192,43 @@ and passes an `--eval' invocation of `webx-test-cdp-fixture-run'."
                          :requires ',requires)))))
       (list fixture-script nil (list "-l" fixture-script)))))
 
-(cl-defun webx-test-cdp-call-with-fixture
-    (body-fn &key root fixture setup-fn requires (prefix "")
-             (env-prefix "WEBX_TEST") (daemon-prefix "webx-cdp") (timeout 15.0))
-  "Start an owned `--fg-daemon' fixture server, launch CDP, and call BODY-FN.
-BODY-FN receives `(TR BASE ORIGIN)'.  ROOT defaults to `default-directory'.
-When SETUP-FN is a symbol, the fixture daemon loads FIXTURE (defaulting
-to `(symbol-file SETUP-FN \\='defun)'), requires REQUIRES, calls SETUP-FN
-with `<ENV-PREFIX>_DIRECTORY', and serves HTTP via
-`webx-test-cdp-fixture-run'.  Otherwise FIXTURE must be provided and is
-loaded directly with `-l'.
-ENV-PREFIX names `<PREFIX>_DIRECTORY' and `<PREFIX>_READY' environment
-variables passed to the fixture daemon.  BASE concatenates ORIGIN and
-PREFIX.  TIMEOUT bounds readiness waiting in seconds."
-  (require 'cdp)
+(defun webx-test-cdp--stop-fixture (state)
+  "Stop the fixture daemon and clean temporary files described by STATE."
+  (when state
+    (let ((proc (plist-get state :proc))
+          (stderr-buf (plist-get state :stderr-buf))
+          (ready (plist-get state :ready))
+          (dir (plist-get state :dir)))
+      (when (and proc (process-live-p proc))
+        (ignore-errors (signal-process proc 'SIGTERM))
+        (let ((dl (+ (float-time) 2.0)))
+          (while (and (process-live-p proc) (< (float-time) dl))
+            (accept-process-output proc 0.05)))
+        (when (process-live-p proc)
+          (ignore-errors (delete-process proc))))
+      (when (buffer-live-p stderr-buf)
+        (kill-buffer stderr-buf))
+      (when (and ready (file-exists-p ready))
+        (ignore-errors (delete-file ready)))
+      (when (and dir (file-directory-p dir))
+        (ignore-errors (delete-directory dir t))))))
+
+(cl-defun webx-test-cdp--start-fixture
+    (&key root fixture setup-fn requires (prefix "")
+          (env-prefix "WEBX_TEST") (daemon-prefix "webx-cdp") (timeout 15.0))
+  "Start an owned `--fg-daemon' fixture server and wait until ready.
+ROOT, FIXTURE, SETUP-FN, REQUIRES, PREFIX, ENV-PREFIX, DAEMON-PREFIX,
+and TIMEOUT configure the fixture daemon and readiness wait.
+Returns a plist with `:proc', `:stderr-buf', `:dir', `:ready', `:base',
+and `:origin'."
   (pcase-let* ((project-root (expand-file-name (or root default-directory)))
                (`(,_fixture-script ,extra-libs ,daemon-args)
                 (webx-test-cdp--fixture-daemon-spec
                  project-root fixture setup-fn requires env-prefix))
                (dir (make-temp-file (concat daemon-prefix "-") t))
                (ready (concat dir "-ready"))
-               (daemon-name (format "%s-%d-%d" daemon-prefix (emacs-pid) (random 1000000)))
+               (daemon-name (format "%s-%d-%d"
+                                    daemon-prefix (emacs-pid) (random 1000000)))
                (stderr-buf (generate-new-buffer (format " *%s-srv*" daemon-prefix)))
                (default-directory project-root)
                (process-environment
@@ -181,8 +247,11 @@ PREFIX.  TIMEOUT bounds readiness waiting in seconds."
                       :stderr stderr-buf
                       :connection-type 'pipe
                       :noquery t))
-               (tr nil))
-    (unwind-protect
+               (state (list :proc proc
+                            :stderr-buf stderr-buf
+                            :dir dir
+                            :ready ready)))
+    (condition-case err
         (progn
           (let ((deadline (+ (float-time) timeout)))
             (while (and (not (file-exists-p ready))
@@ -197,23 +266,43 @@ PREFIX.  TIMEOUT bounds readiness waiting in seconds."
                                       (buffer-string))))
                  (origin (concat "http://127.0.0.1:" port))
                  (base (concat origin prefix)))
-            (setq tr (cdp-launch))
-            (funcall body-fn tr base origin)))
+            (plist-put (plist-put state :base base) :origin origin)))
+      (error
+       (webx-test-cdp--stop-fixture state)
+       (signal (car err) (cdr err))))))
+
+(cl-defun webx-test-cdp-call-with-fixture
+    (body-fn &key root fixture setup-fn requires (prefix "")
+             (env-prefix "WEBX_TEST") (daemon-prefix "webx-cdp") (timeout 15.0))
+  "Start an owned `--fg-daemon' fixture server, launch CDP, and call BODY-FN.
+BODY-FN receives `(TR BASE ORIGIN)'.  ROOT defaults to `default-directory'.
+When SETUP-FN is a symbol, the fixture daemon loads FIXTURE (defaulting
+to `(symbol-file SETUP-FN \\='defun)'), requires REQUIRES, calls SETUP-FN
+with `<ENV-PREFIX>_DIRECTORY', and serves HTTP via
+`webx-test-cdp-fixture-run'.  Otherwise FIXTURE must be provided and is
+loaded directly with `-l'.
+ENV-PREFIX names `<PREFIX>_DIRECTORY' and `<PREFIX>_READY' environment
+variables passed to the fixture daemon.  BASE concatenates ORIGIN and
+PREFIX.  TIMEOUT bounds readiness waiting in seconds."
+  (require 'cdp)
+  (let ((state nil)
+        (tr nil))
+    (unwind-protect
+        (progn
+          (setq state (webx-test-cdp--start-fixture
+                       :root root
+                       :fixture fixture
+                       :setup-fn setup-fn
+                       :requires requires
+                       :prefix prefix
+                       :env-prefix env-prefix
+                       :daemon-prefix daemon-prefix
+                       :timeout timeout))
+          (setq tr (cdp-launch))
+          (funcall body-fn tr (plist-get state :base) (plist-get state :origin)))
       (when tr
         (ignore-errors (cdp-close tr)))
-      (when (process-live-p proc)
-        (ignore-errors (signal-process proc 'SIGTERM))
-        (let ((dl (+ (float-time) 2.0)))
-          (while (and (process-live-p proc) (< (float-time) dl))
-            (accept-process-output proc 0.05)))
-        (when (process-live-p proc)
-          (ignore-errors (delete-process proc))))
-      (when (buffer-live-p stderr-buf)
-        (kill-buffer stderr-buf))
-      (when (file-exists-p ready)
-        (ignore-errors (delete-file ready)))
-      (when (file-directory-p dir)
-        (ignore-errors (delete-directory dir t))))))
+      (webx-test-cdp--stop-fixture state))))
 
 (defmacro webx-test-cdp-with-fixture (spec &rest body)
   "Run BODY against an owned fixture daemon and CDP browser session.
@@ -225,6 +314,98 @@ are forwarded to `webx-test-cdp-call-with-fixture'."
     `(webx-test-cdp-call-with-fixture
       (lambda ,vars ,@body)
       ,@args)))
+
+(defun webx-test-cdp--slugify-case-name (name)
+  "Convert case NAME string into a lowercase hyphenated symbol slug."
+  (let* ((lower (downcase (if (symbolp name) (symbol-name name) name)))
+         (slug (replace-regexp-in-string "[^a-z0-9]+" "-" lower)))
+    (replace-regexp-in-string "\\`-\\|-\\'" "" slug)))
+
+(defun webx-test-cdp--normalize-suite-cases (cases-form)
+  "Return literal `(NAME FN)' entries from macro argument CASES-FORM."
+  (let ((cases (if (eq (car-safe cases-form) 'quote)
+                   (cadr cases-form)
+                 cases-form)))
+    (unless (and (listp cases) cases)
+      (error "Expected non-empty list of (NAME FN) pairs for :cases, got %S"
+             cases-form))
+    cases))
+
+;;;###autoload
+(defmacro webx-test-define-e2e-suite (suite-name &rest args)
+  "Define one zero-padded `ert-deftest' per case over a shared CDP fixture.
+SUITE-NAME is a symbol prefix for generated test and helper names.
+ARGS accepts `:cases' (literal or quoted list of `(NAME FN)'), optional
+`:reset-fn' called before each case with `(TR BASE ORIGIN)', and fixture
+keywords forwarded to `webx-test-cdp--start-fixture' (`:root', `:fixture',
+`:setup-fn', `:requires', `:prefix', `:env-prefix', `:daemon-prefix',
+`:timeout').
+
+Indices are zero-padded so ERT's lexicographic test execution preserves
+the declared case order for stateful suites.  Both the `--fg-daemon'
+fixture and global browser transport start lazily on the first test
+executed and shut down via `kill-emacs-hook'."
+  (declare (indent 1))
+  (let* ((cases-form (plist-get args :cases))
+         (reset-fn (plist-get args :reset-fn))
+         (fixture-args (copy-sequence args)))
+    (cl-remf fixture-args :cases)
+    (cl-remf fixture-args :reset-fn)
+    (let* ((cases (webx-test-cdp--normalize-suite-cases cases-form))
+           (width (max 2 (length (number-to-string (length cases)))))
+           (idx-fmt (format "%%0%dd" width))
+           (prefix (symbol-name suite-name))
+           (state-var (intern (format "%s--fixture-state" prefix)))
+           (cleanup-fn (intern (format "%s--fixture-cleanup" prefix)))
+           (ensure-fn (intern (format "%s--ensure-fixture" prefix)))
+           (idx 0)
+           (test-forms nil))
+      (dolist (entry cases)
+        (setq idx (1+ idx))
+        (let* ((label (car entry))
+               (fn (cadr entry))
+               (slug (webx-test-cdp--slugify-case-name label))
+               (test-sym (intern (format "%s-%s-%s"
+                                         prefix (format idx-fmt idx) slug)))
+               (doc (format "Run %s E2E case: %s." prefix label)))
+          (push
+           `(ert-deftest ,test-sym ()
+              ,doc
+              (skip-unless (webx-test-cdp-chrome-available-p))
+              (let ((tr (webx-test-require-browser))
+                    (fix (,ensure-fn)))
+                ,@(when reset-fn
+                    `((funcall ,reset-fn
+                               tr (plist-get fix :base)
+                               (plist-get fix :origin))))
+                (funcall #',fn
+                         tr (plist-get fix :base) (plist-get fix :origin))))
+           test-forms)))
+      `(progn
+         (defvar ,state-var nil
+           ,(format "Shared fixture state for `%s' E2E suite." prefix))
+         (defun ,cleanup-fn ()
+           ,(format "Stop the shared fixture daemon for `%s'." prefix)
+           (let ((st ,state-var))
+             (setq ,state-var nil)
+             (when (plist-get st :proc)
+               (webx-test-cdp--stop-fixture st))))
+         (defun ,ensure-fn ()
+           ,(format "Lazily start and return the shared fixture for `%s'."
+                    prefix)
+           (add-hook 'kill-emacs-hook #',cleanup-fn)
+           (when-let* ((err (plist-get ,state-var :error)))
+             (signal (car err) (cdr err)))
+           (let ((proc (plist-get ,state-var :proc)))
+             (if (and proc (process-live-p proc))
+                 ,state-var
+               (condition-case err
+                   (setq ,state-var
+                         (webx-test-cdp--start-fixture ,@fixture-args))
+                 (error
+                  (setq ,state-var (list :error err))
+                  (signal (car err) (cdr err)))))))
+         ,@(nreverse test-forms)))))
 
 (defun webx-test-cdp-run-cases (label cases &rest args)
   "Run CASES against ARGS, calling `ert-fail' if any case signals an error.
