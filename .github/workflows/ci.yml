@@ -73,16 +73,11 @@ jobs:
           name: frontend-test-dist
           path: assets/test-dist
 
-      - name: Install Emacs dependencies
-        uses: tychoish/elisp-ci@main
+      - name: Run frontend unit tests in headless Chromium
+        uses: tychoish/elisp-ci/eval@main
         with:
           elpaish: true
+          dependencies: "web-server logx uuidgen"
           cache-dir: .ci-elpa
-
-      - name: Run frontend unit tests in headless Chromium
-        run: |
-          emacs -Q --batch \
-            --eval "(setq package-user-dir \"$PWD/.ci-elpa\")" \
-            --eval "(package-initialize)" \
-            -L . \
-            --eval "(progn (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory nil t)) (terpri))"
+          load-paths: .
+          eval: "(progn (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory :skip-build t)) (terpri))"
