@@ -108,7 +108,8 @@
       (js-object
         :renderEntry (lambda (entry)
           (when transcriptEl
-            (let ((row (js-call (js* "document") :createElement "div")))
+            (let* ((doc (or (get transcriptEl :ownerDocument) (js* "document")))
+                   (row (js-call doc :createElement "div")))
               (put row :className (str "webx-shell-line webx-shell-" (or (get entry :kind) "output")))
               (put row :textContent (or (get entry :text) ""))
               (js-call transcriptEl :appendChild row)

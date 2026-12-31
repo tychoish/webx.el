@@ -164,13 +164,19 @@ function mountShell(formEl, transcriptEl, wsClient, state) {
     return ({"renderEntry": ((entry) => {
       if (__eliscript_truthy(transcriptEl)) {
         {
-          const __eliscript_value_1 = (document)["createElement"]("div");
+          const __eliscript_value_1 = ((__eliscript_value_2) => (__eliscript_truthy(__eliscript_value_2) ? __eliscript_value_2 : document))((transcriptEl)["ownerDocument"]);
           {
-            let row = __eliscript_value_1;
-            ((row)["className"] = (String("webx-shell-line webx-shell-") + String(((__eliscript_value_2) => (__eliscript_truthy(__eliscript_value_2) ? __eliscript_value_2 : "output"))((entry)["kind"]))));
-            ((row)["textContent"] = ((__eliscript_value_3) => (__eliscript_truthy(__eliscript_value_3) ? __eliscript_value_3 : ""))((entry)["text"]));
-            (transcriptEl)["appendChild"](row);
-            return ((transcriptEl)["scrollTop"] = (transcriptEl)["scrollHeight"]);
+            let doc = __eliscript_value_1;
+            {
+              const __eliscript_value_3 = (doc)["createElement"]("div");
+              {
+                let row = __eliscript_value_3;
+                ((row)["className"] = (String("webx-shell-line webx-shell-") + String(((__eliscript_value_4) => (__eliscript_truthy(__eliscript_value_4) ? __eliscript_value_4 : "output"))((entry)["kind"]))));
+                ((row)["textContent"] = ((__eliscript_value_5) => (__eliscript_truthy(__eliscript_value_5) ? __eliscript_value_5 : ""))((entry)["text"]));
+                (transcriptEl)["appendChild"](row);
+                return ((transcriptEl)["scrollTop"] = (transcriptEl)["scrollHeight"]);
+              }
+            }
           }
         }
       } else {
