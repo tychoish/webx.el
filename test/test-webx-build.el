@@ -163,5 +163,99 @@
           (should-not (webx-build-frontend-tests dir)))
       (delete-directory dir t))))
 
+(defun test-webx-build--write-project (root &optional src-content)
+  "Create a minimal Eliscript project under ROOT with SRC-CONTENT."
+  (let ((fe (expand-file-name "frontend" root))
+        (dist (expand-file-name "assets/dist" root)))
+    (make-directory fe t)
+    (make-directory dist t)
+    (with-temp-file (expand-file-name "eliscript.json" root)
+      (insert (json-encode '((sourceRoot . "frontend")
+                             (entries . ["app.eli"])
+                             (outDir . "assets/raw")))))
+    (with-temp-file (expand-file-name "app.eli" fe)
+      (insert (or src-content "(export 1)\n")))
+    (with-temp-file (expand-file-name "app.mjs" dist)
+      (insert "export default 1;\n"))
+    root))
+
+(ert-deftest webx-build-stamp-file-uses-override-or-cache ()
+  (let* ((tmp (make-temp-file "webx-stamp-loc-" t))
+         (proj-a (expand-file-name "app-a" tmp))
+         (proj-b (expand-file-name "app-b" tmp))
+         (cache-dir (expand-file-name "cache" tmp))
+         (override-dir (expand-file-name "override" tmp)))
+    (unwind-protect
+        (progn
+          (make-directory proj-a t)
+          (make-directory proj-b t)
+          ;; Explicit override (e.g. injected via sprite-state-mappings) wins.
+          (let ((webx-build-stamp-directory override-dir))
+            (should (string-prefix-p (file-name-as-directory override-dir)
+                                     (webx-build-stamp-file proj-a)))
+            (should-not (equal (webx-build-stamp-file proj-a)
+                               (webx-build-stamp-file proj-b))))
+          ;; Falls back to cache dir when unset.
+          (let ((webx-build-stamp-directory nil)
+                (webx-build-cache-directory cache-dir))
+            (should (string-prefix-p (file-name-as-directory
+                                      (expand-file-name "stamps" cache-dir))
+                                     (webx-build-stamp-file proj-a)))))
+      (delete-directory tmp t))))
+
+(ert-deftest webx-build-stamp-and-staleness-detection ()
+  (let* ((tmp (make-temp-file "webx-stale-" t))
+         (proj (test-webx-build--write-project (expand-file-name "proj" tmp)))
+         (elpa (expand-file-name "elpa-pkg" tmp))
+         (stamps (expand-file-name "stamps" tmp))
+         (dist (expand-file-name "assets/dist" proj))
+         (app-eli (expand-file-name "frontend/app.eli" proj))
+         (app-mjs (expand-file-name "assets/dist/app.mjs" proj)))
+    (unwind-protect
+        (let ((webx-build-stamp-directory stamps)
+              (webx-build-eliscript-version "0.1.6")
+              (webx-build-backend 'seed))
+          ;; Pre-built ELPA dir without eliscript.json is never stale.
+          (make-directory (expand-file-name "assets/dist" elpa) t)
+          (should-not (webx-build-check-staleness elpa))
+          ;; Stamp written into stamp dir (never inside assets/dist/).
+          (let ((stamp-file (webx-build--write-stamp proj)))
+            (should (file-readable-p stamp-file))
+            (should (string-prefix-p (file-name-as-directory stamps) stamp-file))
+            (should-not (file-exists-p (expand-file-name ".build-stamp" dist)))
+            (should (equal (plist-get (webx-build--read-stamp proj) :eliscript-version)
+                           "0.1.6"))
+            ;; Matching stamp and output -> fresh.
+            (should-not (webx-build-check-staleness proj)))
+          ;; Version change -> stamp-mismatch.
+          (let ((webx-build-eliscript-version "0.2.0"))
+            (should (eq (plist-get (webx-build-check-staleness proj) :reason)
+                        'stamp-mismatch)))
+          ;; Content change (even with preserved mtime) -> stamp-mismatch.
+          (let ((orig-mtime (file-attribute-modification-time (file-attributes app-eli))))
+            (with-temp-file app-eli
+              (insert "(export 2)\n"))
+            (set-file-times app-eli orig-mtime)
+            (should (eq (plist-get (webx-build-check-staleness proj) :reason)
+                        'stamp-mismatch)))
+          ;; Missing output -> missing-output even when stamp exists.
+          (delete-file app-mjs)
+          (should (eq (plist-get (webx-build-check-staleness proj) :reason)
+                      'missing-output))
+          ;; Without stamp: mtime comparison detects newer source and fresh output.
+          (delete-file (webx-build-stamp-file proj))
+          (with-temp-file app-mjs
+            (insert "export default 2;\n"))
+          (let ((old-time (time-subtract (current-time) 60))
+                (new-time (current-time)))
+            (set-file-times app-eli old-time)
+            (set-file-times app-mjs new-time)
+            (should-not (webx-build-check-staleness proj))
+            (set-file-times app-eli new-time)
+            (set-file-times app-mjs old-time)
+            (should (eq (plist-get (webx-build-check-staleness proj) :reason)
+                        'source-newer))))
+      (delete-directory tmp t))))
+
 (provide 'test-webx-build)
 ;;; test-webx-build.el ends here

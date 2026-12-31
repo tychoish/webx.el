@@ -33,6 +33,10 @@
 (require 'webx-tailnet)
 (require 'webx-view)
 
+(declare-function webx-build-check-staleness "webx-build" (&optional directory dist-dir))
+(declare-function webx-build-ensure-fresh "webx-build" (&optional directory dist-dir))
+(declare-function webx-build-frontend "webx-build" (&optional directory))
+
 (defconst webx-apps--reserved-prefixes '("" "/" "/_webx")
   "Mount prefixes reserved by `webx-apps' itself.")
 
@@ -67,6 +71,15 @@ public' are included."
   "List of webx application modules to require via `webx-apps-load-all'.
 External packages register themselves with `webx-apps-register' when loaded."
   :type '(repeat symbol)
+  :group 'webx)
+
+(defcustom webx-apps-stale-assets-policy 'warn
+  "Action to take when an app's built frontend assets are stale on start.
+Only applies to apps whose `:static-dir' is `assets/dist/' inside a
+directory containing `eliscript.json'."
+  :type '(choice (const :tag "Warn with rebuild hint" warn)
+                 (const :tag "Automatically rebuild if writable" rebuild)
+                 (const :tag "Ignore" ignore))
   :group 'webx)
 
 (defvar webx-apps-registry (make-hash-table :test #'eq)
@@ -155,11 +168,55 @@ OPENAPI configure the `webx-app' descriptor."
           (and (webx-app-enabled-p app)
                (or (null pred) (funcall pred)))))))
 
+(defun webx-apps--app-project-root (app)
+  "Return APP's Eliscript project root when `:static-dir' is `assets/dist'."
+  (when-let* ((static-dir (webx-app-static-dir app))
+              (clean (directory-file-name (expand-file-name static-dir)))
+              ((string= (file-name-nondirectory clean) "dist"))
+              (assets (directory-file-name (file-name-directory clean)))
+              ((string= (file-name-nondirectory assets) "assets"))
+              (root (file-name-directory assets))
+              ((file-readable-p (expand-file-name "eliscript.json" root))))
+    root))
+
+(defun webx-apps--rebuild-app-assets (app root detail)
+  "Rebuild APP's stale frontend assets in ROOT, logging DETAIL on rebuild or error."
+  (condition-case err
+      (progn
+        (message "webx: rebuilding stale assets for %s (%s)"
+                 (webx-app-name app) detail)
+        (webx-build-frontend root))
+    (error
+     (display-warning
+      'webx
+      (format "Failed to rebuild stale assets for %s (%s): %s"
+              (webx-app-name app) detail (error-message-string err))
+      :warning))))
+
+(defun webx-apps--check-app-assets (app)
+  "Check APP's frontend assets according to `webx-apps-stale-assets-policy'."
+  (when-let* (((not (eq webx-apps-stale-assets-policy 'ignore)))
+              (root (webx-apps--app-project-root app)))
+    (require 'webx-build)
+    (when-let* ((static-dir (webx-app-static-dir app))
+                (stale (webx-build-check-staleness root static-dir)))
+      (let ((detail (plist-get stale :detail))
+            (target (if (file-exists-p static-dir) static-dir root)))
+        (if (and (eq webx-apps-stale-assets-policy 'rebuild)
+                 (file-writable-p target))
+            (webx-apps--rebuild-app-assets app root detail)
+          (display-warning
+           'webx
+           (format "Stale frontend assets for %s: %s. Rebuild with (webx-build-frontend %S)"
+                   (webx-app-name app) detail root)
+           :warning))))))
+
 (defun webx-apps--run-on-start (app hub &optional force)
   "Run APP's `:on-start' callback with HUB when not already started.
 When FORCE is nil, skip disabled apps or apps whose
 `:enabled-predicate' returns nil."
   (when (webx-apps--should-start-p app force)
+    (webx-apps--check-app-assets app)
     (condition-case err
         (progn
           (when-let* ((fn (webx-app-on-start app)))
@@ -492,6 +549,65 @@ configure)."
                            :allowed-origins allowed-origins :ws-path ws-path)
     (webx-apps-start-all :host host :port port :mode mode
                          :allowed-origins allowed-origins :ws-path ws-path)))
+
+(defun webx-apps--rebuild-app-root (app root force)
+  "Rebuild APP's Eliscript project ROOT when writable (always if FORCE).
+Returns non-nil when a rebuild ran."
+  (let* ((static-dir (webx-app-static-dir app))
+         (target (if (file-exists-p static-dir) static-dir root)))
+    (if (not (file-writable-p target))
+        (progn
+          (display-warning
+           'webx
+           (format "Skipping rebuild for read-only app %s (%s)"
+                   (webx-app-name app) root)
+           :warning)
+          nil)
+      (require 'webx-build)
+      (if force
+          (webx-build-frontend root)
+        (webx-build-ensure-fresh root static-dir)))))
+
+(defun webx-apps--rebuild-app-roots (&optional force)
+  "Rebuild unique writable Eliscript project roots for registered apps.
+When FORCE is non-nil, rebuild even if stamps match; otherwise call
+`webx-build-ensure-fresh'.  Returns the list of rebuilt app names."
+  (let ((rebuilt nil)
+        (seen (make-hash-table :test #'equal)))
+    (dolist (app (webx-apps-list) (nreverse rebuilt))
+      (when-let* ((root (webx-apps--app-project-root app))
+                  ((not (map-elt seen root))))
+        (setf (map-elt seen root) t)
+        (when (webx-apps--rebuild-app-root app root force)
+          (push (webx-app-name app) rebuilt))))))
+
+;;;###autoload
+(cl-defun webx-apps-rebuild-and-restart (&key (modules webx-service-modules modules-p)
+                                              host port mode allowed-origins
+                                              (ws-path "/ws") force)
+  "Rebuild frontend assets for registered apps and restart `webx-apps'.
+When FORCE is non-nil (or called interactively with a prefix argument),
+rebuild all writable apps with `eliscript.json' even when their stamp
+matches.  Otherwise only stale apps are rebuilt.  Shared project roots
+are rebuilt once, and read-only directories are skipped with a warning."
+  (interactive (list :force current-prefix-arg))
+  (webx-apps-stop)
+  (if modules-p
+      (webx-apps-load-all modules)
+    (when (null (webx-apps-list))
+      (webx-apps-load-all)))
+  (let* ((rebuilt (webx-apps--rebuild-app-roots force))
+         (server (webx-apps-start :host host :port port :mode mode
+                                  :allowed-origins allowed-origins
+                                  :ws-path ws-path)))
+    (when (called-interactively-p 'interactive)
+      (message "webx: rebuilt %d app(s)%s and restarted on %s"
+               (length rebuilt)
+               (if rebuilt
+                   (format " (%s)" (mapconcat #'symbol-name rebuilt ", "))
+                 "")
+               (webx-apps-url)))
+    server))
 
 ;;;###autoload
 (defun webx-apps-start-app (name-or-app)

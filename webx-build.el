@@ -16,6 +16,7 @@
 
 (require 'json)
 (require 'map)
+(require 'seq)
 (require 'subr-x)
 
 (defconst webx-build--directory
@@ -52,6 +53,13 @@
                         (expand-file-name ".cache" (or (getenv "HOME") "~"))))
   "Directory where bootstrapped Eliscript compiler/runtime archives are cached."
   :type 'directory)
+
+(defcustom webx-build-stamp-directory nil
+  "Optional directory storing frontend build stamp files.
+Injected by instance state managers such as `sprite-state-mappings'.
+When nil, defaults to a `stamps/' subdirectory of `webx-build-cache-directory'."
+  :type '(choice (const :tag "Cache directory stamps/" nil)
+                 (directory :tag "Stamp directory")))
 
 (defcustom webx-build-eliscript-tarball-url
   "https://registry.npmjs.org/eliscript/-/eliscript-0.1.6.tgz"
@@ -294,6 +302,7 @@ ROOT is the working directory and ELISCRIPT-ROOT holds `compiler/'."
   (let ((compiler-dir (expand-file-name "compiler" eliscript-root)))
     (webx-build--run root (webx-build--emacs-executable)
                      "--batch" "-Q" "-L" compiler-dir
+                     "--eval" "(setq load-prefer-newer t)"
                      "--eval" (prin1-to-string form))))
 
 (defun webx-build--ensure-runtime-file (rel runtime-dir eliscript-root)
@@ -478,10 +487,210 @@ lint diagnostic is reported."
       (message "%s" (string-trim output)))
     output))
 
+(defun webx-build--stamp-directory ()
+  "Return the directory used to store `.build-stamp' files.
+Uses `webx-build-stamp-directory' when configured, otherwise `stamps/'
+under `webx-build-cache-directory'."
+  (if webx-build-stamp-directory
+      (expand-file-name webx-build-stamp-directory)
+    (expand-file-name "stamps" webx-build-cache-directory)))
+
+(defun webx-build--canonical-root (directory)
+  "Return canonical, slash-free absolute path for DIRECTORY."
+  (directory-file-name (file-truename (expand-file-name directory))))
+
+(defun webx-build-stamp-file (&optional directory)
+  "Return the build stamp file path for DIRECTORY (default `default-directory').
+Stamps live outside `assets/dist/' (in `webx-build-stamp-directory' or
+`webx-build-cache-directory') so packaged or read-only ELPA directories
+are never written to."
+  (let* ((canonical (webx-build--canonical-root (or directory default-directory)))
+         (raw-name (or (file-name-nondirectory canonical) "app"))
+         (slug (replace-regexp-in-string "[^A-Za-z0-9._-]+" "-" raw-name))
+         (hash (substring (secure-hash 'sha256 canonical) 0 12)))
+    (expand-file-name (format "%s-%s.build-stamp" slug hash)
+                      (webx-build--stamp-directory))))
+
+(defun webx-build--read-config (root)
+  "Read `eliscript.json' in ROOT as an alist, or return nil if absent."
+  (let ((config (expand-file-name "eliscript.json" root)))
+    (when (file-readable-p config)
+      (with-temp-buffer
+        (insert-file-contents config)
+        (json-parse-string (buffer-string)
+                           :object-type 'alist
+                           :array-type 'list
+                           :null-object nil
+                           :false-object nil)))))
+
+(defun webx-build--expected-outputs (config dist-dir)
+  "Return expected output `.mjs' paths in DIST-DIR for project CONFIG."
+  (let ((entries (alist-get 'entries config)))
+    (seq-map (lambda (entry)
+               (let ((base (if (string-suffix-p ".eli" entry)
+                               (concat (string-remove-suffix ".eli" entry) ".mjs")
+                             entry)))
+                 (expand-file-name base dist-dir)))
+             entries)))
+
+(defun webx-build--source-files (root config)
+  "Return sorted list of source files affecting the build in ROOT for CONFIG."
+  (let* ((config-file (expand-file-name "eliscript.json" root))
+         (src-rel (or (alist-get 'sourceRoot config) "frontend"))
+         (src-dir (expand-file-name src-rel root))
+         (eli-files (when (file-directory-p src-dir)
+                      (directory-files-recursively src-dir "\\.eli\\'")))
+         (all (if (file-readable-p config-file)
+                  (cons config-file eli-files)
+                eli-files)))
+    (seq-sort-by (lambda (f) (file-relative-name f root)) #'string< all)))
+
+(defun webx-build--fingerprint (root config)
+  "Compute deterministic build fingerprint plist for ROOT and CONFIG."
+  (let* ((canonical (webx-build--canonical-root root))
+         (sources (webx-build--source-files root config))
+         (entries (alist-get 'entries config))
+         (manifest
+          (mapconcat
+           (lambda (file)
+             (let* ((rel (file-relative-name file root))
+                    (bytes (with-temp-buffer
+                             (set-buffer-multibyte nil)
+                             (insert-file-contents-literally file)
+                             (buffer-string)))
+                    (hash (secure-hash 'sha256 bytes)))
+               (format "%s\0%s\n" rel hash)))
+           sources
+           ""))
+         (payload (format "v1\neliscript=%s\nbackend=%s\n%s"
+                          webx-build-eliscript-version
+                          webx-build-backend
+                          manifest)))
+    (list :version 1
+          :root canonical
+          :eliscript-version webx-build-eliscript-version
+          :backend webx-build-backend
+          :entries entries
+          :digest (secure-hash 'sha256 payload)
+          :built-at (format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t))))
+
+(defun webx-build--write-stamp (root)
+  "Write the build stamp for ROOT into `webx-build-stamp-file' and return it."
+  (let* ((config (webx-build--read-config root))
+         (stamp-file (webx-build-stamp-file root)))
+    (when config
+      (let ((fp (webx-build--fingerprint root config)))
+        (make-directory (file-name-directory stamp-file) t)
+        (with-temp-file stamp-file
+          (prin1 fp (current-buffer))
+          (insert "\n"))
+        stamp-file))))
+
+(defun webx-build--read-stamp (root)
+  "Read build stamp plist for ROOT, or return nil if missing or malformed."
+  (let ((stamp-file (webx-build-stamp-file root)))
+    (when (file-readable-p stamp-file)
+      (condition-case nil
+          (with-temp-buffer
+            (insert-file-contents stamp-file)
+            (let ((data (read (current-buffer))))
+              (when (and (listp data) (plist-get data :digest))
+                data)))
+        (error nil)))))
+
+(defun webx-build--oldest-mtime (files)
+  "Return the oldest modification time among FILES, or nil if empty."
+  (let ((oldest nil))
+    (dolist (file files oldest)
+      (let ((mtime (file-attribute-modification-time (file-attributes file))))
+        (when (or (null oldest) (time-less-p mtime oldest))
+          (setq oldest mtime))))))
+
+(defun webx-build--newest-source (files)
+  "Return (FILE . MTIME) for the newest file among FILES, or nil if empty."
+  (let ((best nil))
+    (dolist (file files best)
+      (let ((mtime (file-attribute-modification-time (file-attributes file))))
+        (when (or (null best) (time-less-p (cdr best) mtime))
+          (setq best (cons file mtime)))))))
+
+;;;###autoload
+(defun webx-build-check-staleness (&optional directory dist-dir)
+  "Return a plist describing stale frontend assets in DIRECTORY, or nil.
+DIST-DIR defaults to `assets/dist/' under DIRECTORY.  Returns nil when
+DIRECTORY has no `eliscript.json' (such as a pre-built ELPA package with
+no frontend sources) or when built outputs match the current state stamp
+or source timestamps.  Otherwise returns a plist with `:reason'
+\(`missing-output', `stamp-mismatch', or `source-newer'), `:detail',
+`:root', `:dist-dir', and `:stamp-file'."
+  (let* ((root (expand-file-name (or directory default-directory)))
+         (dist (expand-file-name (or dist-dir (expand-file-name "assets/dist" root))))
+         (config (webx-build--read-config root))
+         (stamp-file (webx-build-stamp-file root)))
+    (when config
+      (let* ((outputs (webx-build--expected-outputs config dist))
+             (missing (seq-filter (lambda (f) (not (file-readable-p f))) outputs))
+             (result (lambda (reason detail)
+                       (list :reason reason
+                             :detail detail
+                             :root root
+                             :dist-dir dist
+                             :stamp-file stamp-file))))
+        (cond
+         ((not (file-directory-p dist))
+          (funcall result 'missing-output
+                   (format "Missing dist directory %s" dist)))
+         (missing
+          (funcall result 'missing-output
+                   (format "Missing built module(s): %s"
+                           (mapconcat (lambda (f) (file-name-nondirectory f))
+                                      missing ", "))))
+         (t
+          (let ((stamp (webx-build--read-stamp root)))
+            (if stamp
+                (let ((current (webx-build--fingerprint root config)))
+                  (cond
+                   ((not (equal (plist-get stamp :eliscript-version)
+                                (plist-get current :eliscript-version)))
+                    (funcall result 'stamp-mismatch
+                             (format "Eliscript version changed (%s -> %s)"
+                                     (plist-get stamp :eliscript-version)
+                                     (plist-get current :eliscript-version))))
+                   ((not (eq (plist-get stamp :backend)
+                             (plist-get current :backend)))
+                    (funcall result 'stamp-mismatch
+                             (format "Build backend changed (%s -> %s)"
+                                     (plist-get stamp :backend)
+                                     (plist-get current :backend))))
+                   ((not (equal (plist-get stamp :digest)
+                                (plist-get current :digest)))
+                    (funcall result 'stamp-mismatch
+                             "Frontend sources or eliscript.json changed since last build"))))
+              (let* ((sources (webx-build--source-files root config))
+                     (oldest-out (webx-build--oldest-mtime outputs))
+                     (newest-src (webx-build--newest-source sources)))
+                (when (and oldest-out newest-src
+                           (time-less-p oldest-out (cdr newest-src)))
+                  (funcall result 'source-newer
+                           (format "%s is newer than built assets"
+                                   (file-relative-name (car newest-src) root)))))))))))))
+
+;;;###autoload
+(defun webx-build-ensure-fresh (&optional directory dist-dir)
+  "Rebuild frontend assets in DIRECTORY if `webx-build-check-staleness' flags them.
+Returns the stale-reason plist when a rebuild ran, or nil when already fresh."
+  (interactive "DFrontend project directory: ")
+  (let* ((root (expand-file-name (or directory default-directory)))
+         (stale (webx-build-check-staleness root dist-dir)))
+    (when stale
+      (webx-build-frontend root)
+      stale)))
+
 ;;;###autoload
 (defun webx-build-frontend (&optional directory)
   "Compile and stage Eliscript sources in DIRECTORY into `assets/dist/'.
-Runs purely in Emacs Lisp when `webx-build-backend' is `seed'."
+Runs purely in Emacs Lisp when `webx-build-backend' is `seed' and records
+a build stamp via `webx-build-stamp-file'."
   (interactive "DFrontend project directory: ")
   (let* ((root (expand-file-name (or directory default-directory)))
          (config (webx-build--ensure-config root))
@@ -495,6 +704,7 @@ Runs purely in Emacs Lisp when `webx-build-backend' is `seed'."
       (_ (user-error "Unsupported `webx-build-backend': %S"
                      webx-build-backend)))
     (let ((stats (webx-build--stage-dist raw-dir dist-dir runtime-dir eli-root)))
+      (webx-build--write-stamp root)
       (when (called-interactively-p 'interactive)
         (message "Staged %d module(s) and %d runtime file(s) into %s"
                  (plist-get stats :modules)
