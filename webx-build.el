@@ -819,10 +819,11 @@ modifying `assets/dist/' or `eliscript.json'.  Returns OUT-DIR."
 ;;;###autoload
 (defun webx-build-stage-browser-tests (directory stage-dir &optional skip-build)
   "Stage browser-compatible unit tests for DIRECTORY under STAGE-DIR.
-Compiles `assets/dist/' unless SKIP-BUILD is non-nil.  Copies compiled
-`assets/test-dist/' and any `test/frontend/*.mjs' suites into STAGE-DIR and
-rewrites exact `node:test' / `node:assert/strict' imports in the copies so
-`assets/test-dist/' and `test/frontend/' remain untouched for `node --test'.
+Compiles `assets/dist/' and `assets/test-dist/' unless SKIP-BUILD is non-nil
+and built outputs already exist.  Copies compiled `assets/test-dist/' and any
+`test/frontend/*.mjs' suites into STAGE-DIR and rewrites exact `node:test' /
+`node:assert/strict' imports in the copies so `assets/test-dist/' and
+`test/frontend/' remain untouched for `node --test'.
 Returns a plist with `:modules', `:dist-dir', `:test-dist-dir', and
 `:test-mjs-dir'."
   (let* ((root (expand-file-name (or directory default-directory)))
@@ -841,8 +842,11 @@ Returns a plist with `:modules', `:dist-dir', `:test-dist-dir', and
       (unless skip-build
         (webx-build-frontend root))
       (when eli-files
-        (webx-build-frontend-tests root)
         (let ((src-test-dist (expand-file-name "assets/test-dist" root)))
+          (unless (and skip-build
+                       (file-directory-p src-test-dist)
+                       (directory-files src-test-dist nil "\\.test\\.mjs\\'"))
+            (webx-build-frontend-tests root))
           (webx-build--copy-and-rewrite-tree src-test-dist stage-test-dist
                                              '("runtime"))
           (dolist (file (sort (directory-files stage-test-dist nil "\\.test\\.mjs\\'")
