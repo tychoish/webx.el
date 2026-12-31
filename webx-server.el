@@ -688,10 +688,20 @@ single-element list used to enforce exactly-once completion."
        (not (file-directory-p candidate))
        (string-prefix-p root-dir (file-truename candidate))))
 
-(cl-defun webx-static-handler (root &key cache-control)
-  "Return a handler serving files under ROOT safely.
+(defun webx-static--etag-for-file (file)
+  "Return a deterministic ETag string for FILE using size and mtime."
+  (let* ((attrs (file-attributes file))
+         (size (or (file-attribute-size attrs) 0))
+         (mtime (file-attribute-modification-time attrs))
+         (ticks (if mtime (time-convert mtime t) '(0 . 1))))
+    (format "\"%d-%d-%d\"" size (car ticks) (cdr ticks))))
+
+(cl-defun webx-static-handler (root &key (cache-control "no-cache"))
+  "Return a handler serving files under ROOT safely with ETag validation.
 Uses `ws-in-directory-p' and `file-truename' to block path traversal
-and symlink escapes.  CACHE-CONTROL sets an optional HTTP header."
+and symlink escapes.  Responds with 304 Not Modified when `If-None-Match'
+matches the file's ETag.  CACHE-CONTROL defaults to \"no-cache\" so
+browsers revalidate updated assets against the ETag."
   (let ((root-dir (file-name-as-directory (file-truename (expand-file-name root)))))
     (lambda (request)
       (let* ((rel (or (webx-request-param request "path")
@@ -706,14 +716,23 @@ and symlink escapes.  CACHE-CONTROL sets an optional HTTP header."
          (t
           (let ((candidate (ws-in-directory-p root-dir rel)))
             (if (webx-static--safe-file-p root-dir candidate)
-                (webx-response-create
-                 :status 200
-                 :headers (append
-                           (list (cons "Content-Type"
-                                       (webx-server--mime-for-path candidate)))
-                           (when cache-control
-                             (list (cons "Cache-Control" cache-control))))
-                 :file candidate)
+                (let* ((etag (webx-static--etag-for-file candidate))
+                       (inm (webx-request-header request "If-None-Match"))
+                       (cc-headers (when cache-control
+                                     (list (cons "Cache-Control" cache-control)))))
+                  (if (webx-etag-matches-p inm etag)
+                      (webx-response-create
+                       :status 304
+                       :headers (cons (cons "ETag" etag) cc-headers)
+                       :body "")
+                    (webx-response-create
+                     :status 200
+                     :headers (append
+                               (list (cons "Content-Type"
+                                           (webx-server--mime-for-path candidate))
+                                     (cons "ETag" etag))
+                               cc-headers)
+                     :file candidate)))
               (webx-error 404 "Not found")))))))))
 
 ;;; Lifecycle

@@ -994,23 +994,9 @@ Returns plist with keys `:yaml', `:etag', `:diagnostics', `:cache-hit'."
 
 ;;; HTTP conditional handler, route helpers & static export
 
-(defun webx-openapi--strip-weak-etag (tag)
-  "Strip optional weak prefix `W/' and whitespace from ETag TAG."
-  (let ((trimmed (string-trim (or tag ""))))
-    (if (string-prefix-p "W/" trimmed)
-        (string-trim (substring trimmed 2))
-      trimmed)))
-
 (defun webx-openapi--etag-matches-p (if-none-match etag)
   "Return non-nil when IF-NONE-MATCH header matches ETAG (RFC 9110 weak)."
-  (when (and (stringp if-none-match) (not (string-empty-p if-none-match)))
-    (let ((target (webx-openapi--strip-weak-etag etag))
-          (candidates (split-string if-none-match "," t)))
-      (seq-some (lambda (cand)
-                  (let ((clean (webx-openapi--strip-weak-etag cand)))
-                    (or (string= clean "*")
-                        (string= clean target))))
-                candidates))))
+  (webx-etag-matches-p if-none-match etag))
 
 (defun webx-openapi--request-format (request default-fmt)
   "Determine response format (`json' or `yaml') for REQUEST."

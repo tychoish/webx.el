@@ -180,13 +180,35 @@
                                            (webx-static-handler tmp)))))
           (let* ((port (webx-server-port server))
                  (ok (test-webx--http-request port "GET" "/static/app.mjs"))
+                 (etag (when (string-match "ETag: \\(\"[^\"]+\"\\)" ok)
+                         (match-string 1 ok)))
+                 (not-mod (test-webx--raw-http
+                           port
+                           (list (format "GET /static/app.mjs HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nIf-None-Match: %s\r\nConnection: close\r\n\r\n"
+                                         port etag))))
+                 (weak-not-mod (test-webx--raw-http
+                                port
+                                (list (format "GET /static/app.mjs HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nIf-None-Match: W/%s\r\nConnection: close\r\n\r\n"
+                                              port etag))))
+                 (stale-tag (test-webx--raw-http
+                             port
+                             (list (format "GET /static/app.mjs HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nIf-None-Match: \"old\"\r\nConnection: close\r\n\r\n"
+                                           port))))
                  (rt (test-webx--http-request port "GET" "/static/runtime/prelude.mjs"))
                  (rt-trav (test-webx--http-request port "GET" "/static/runtime/../../etc/passwd"))
                  (trav (test-webx--http-request port "GET" "/static/../etc/passwd"))
                  (sym (test-webx--http-request port "GET" "/static/link.txt")))
             (should (string-match-p "HTTP/1.1 200 " ok))
             (should (string-match-p "text/javascript" ok))
+            (should (string-match-p "Cache-Control: no-cache" ok))
+            (should etag)
             (should (string-match-p "export const x = 1;" ok))
+            (should (string-match-p "HTTP/1.1 304 " not-mod))
+            (should-not (string-match-p "Content-Length:" not-mod))
+            (should-not (string-match-p "export const x = 1;" not-mod))
+            (should (string-match-p "HTTP/1.1 304 " weak-not-mod))
+            (should (string-match-p "HTTP/1.1 200 " stale-tag))
+            (should (string-match-p "export const x = 1;" stale-tag))
             (should (string-match-p "HTTP/1.1 200 " rt))
             (should (string-match-p "text/javascript" rt))
             (should (string-match-p "export const rt = 2;" rt))
