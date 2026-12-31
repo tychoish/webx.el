@@ -626,6 +626,50 @@ shared CDP session starts lazily when the first test executes."
               (signal (car err) (cdr err))))))
        ,@(nreverse forms))))
 
+(defun webx-test-browser--use-cdp-p (transport)
+  "Return non-nil when browser tests should run over CDP for TRANSPORT."
+  (pcase transport
+    ('cdp t)
+    ('post nil)
+    ('auto (and (webx-test-cdp-chrome-available-p) t))
+    (_ (user-error "Unsupported :transport %S" transport))))
+
+(defun webx-test-browser--handle-outcome (outcome interactive-p)
+  "Format and return report for OUTCOME, or signal an error on failure.
+When INTERACTIVE-P is non-nil, displays the report buffer."
+  (let ((status (plist-get outcome :status))
+        (payload (plist-get outcome :payload))
+        (stderr (string-trim (or (plist-get outcome :stderr) ""))))
+    (pcase status
+      ('done
+       (let ((report (webx-test-browser--format-report payload))
+             (total (or (plist-get payload :total) 0))
+             (failed (or (plist-get payload :failed) 0))
+             (ok (eq (plist-get payload :ok) t)))
+         (when interactive-p
+           (webx-test-browser--display-report report)
+           (message "%s" (car (last (split-string report "\n")))))
+         (when (<= total 0)
+           (error "Browser test run collected zero tests\n%s" report))
+         (when (or (not ok) (> failed 0))
+           (error "%s" report))
+         report))
+      ('error
+       (let ((msg (webx-test-browser--format-fatal payload)))
+         (when interactive-p
+           (webx-test-browser--display-report msg))
+         (error "%s" msg)))
+      ('exit
+       (error "Chromium exited unexpectedly (%s) before reporting results%s"
+              payload
+              (if (string-empty-p stderr) "" (concat "\n" stderr))))
+      ('timeout
+       (error "Browser tests timed out after %ss%s"
+              payload
+              (if (string-empty-p stderr) "" (concat "\n" stderr))))
+      (_
+       (error "Unexpected browser test outcome: %S" outcome)))))
+
 ;;;###autoload
 (cl-defun webx-test-frontend-browser (&optional directory &key timeout-seconds skip-build (transport 'auto))
   "Run frontend unit tests in DIRECTORY inside headless Chromium.
@@ -639,11 +683,7 @@ otherwise HTTP-POST), `cdp', or `post'."
                      :skip-build current-prefix-arg))
   (let* ((root (expand-file-name (or directory default-directory)))
          (timeout (or timeout-seconds webx-test-browser-timeout))
-         (use-cdp (pcase transport
-                    ('cdp t)
-                    ('post nil)
-                    ('auto (and (webx-test-cdp-chrome-available-p) t))
-                    (_ (user-error "Unsupported :transport %S" transport))))
+         (use-cdp (webx-test-browser--use-cdp-p transport))
          (chrome (unless use-cdp (webx-test-browser--find-chrome)))
          (shim-dir (make-temp-file "webx-test-shims-" t))
          (stage-dir (make-temp-file "webx-test-stage-" t))
@@ -662,39 +702,9 @@ otherwise HTTP-POST), `cdp', or `post'."
                                :test-mjs-dir (plist-get staged :test-mjs-dir)))
                  (outcome (if use-cdp
                               (webx-test-browser--run-cdp-session config timeout)
-                            (webx-test-browser--run-session config timeout chrome)))
-                 (status (plist-get outcome :status))
-                 (payload (plist-get outcome :payload))
-                 (stderr (string-trim (or (plist-get outcome :stderr) ""))))
-            (pcase status
-              ('done
-               (let ((report (webx-test-browser--format-report payload))
-                     (total (or (plist-get payload :total) 0))
-                     (failed (or (plist-get payload :failed) 0))
-                     (ok (eq (plist-get payload :ok) t)))
-                 (when (called-interactively-p 'interactive)
-                   (webx-test-browser--display-report report)
-                   (message "%s" (car (last (split-string report "\n")))))
-                 (when (<= total 0)
-                   (error "Browser test run collected zero tests\n%s" report))
-                 (when (or (not ok) (> failed 0))
-                   (error "%s" report))
-                 report))
-              ('error
-               (let ((msg (webx-test-browser--format-fatal payload)))
-                 (when (called-interactively-p 'interactive)
-                   (webx-test-browser--display-report msg))
-                 (error "%s" msg)))
-              ('exit
-               (error "Chromium exited unexpectedly (%s) before reporting results%s"
-                      payload
-                      (if (string-empty-p stderr) "" (concat "\n" stderr))))
-              ('timeout
-               (error "Browser tests timed out after %ss%s"
-                      payload
-                      (if (string-empty-p stderr) "" (concat "\n" stderr))))
-              (_
-               (error "Unexpected browser test outcome: %S" outcome)))))
+                            (webx-test-browser--run-session config timeout chrome))))
+            (webx-test-browser--handle-outcome
+             outcome (called-interactively-p 'interactive))))
       (webx-test-browser--remove-dir stage-dir)
       (webx-test-browser--remove-dir shim-dir))))
 

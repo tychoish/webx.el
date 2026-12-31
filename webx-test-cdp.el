@@ -166,8 +166,9 @@ EXTRA-LIBS so consumer fixture suites do not hardcode checkout paths."
 
 (defun webx-test-cdp--fixture-daemon-spec (project-root fixture setup-fn requires env-prefix)
   "Resolve `(SCRIPT EXTRA-LIBS DAEMON-ARGS)' for a fixture daemon.
+PROJECT-ROOT is the app root passed to `webx-test-cdp-fixture-run'.
 When SETUP-FN is a symbol, resolves SCRIPT from FIXTURE or `symbol-file'
-and passes an `--eval' invocation of `webx-test-cdp-fixture-run'."
+and passes an `--eval' invocation requiring REQUIRES with ENV-PREFIX."
   (when (and setup-fn (not (symbolp setup-fn)))
     (error "SETUP-FN must be a symbol: %S" setup-fn))
   (let ((fixture-script
