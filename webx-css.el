@@ -445,7 +445,7 @@ prefers-color-scheme dark overrides from DARK-THEME (default
       (align-items . "center")
       (min-height . "var(--tap-min)")
       (padding . "0 12px")
-      (border-radius . "999px")
+      (border-radius . "var(--radius-control, 6px)")
       (border . "1px solid var(--border)")
       (background . "var(--bg-main)")
       (color . "var(--fg-main)")
