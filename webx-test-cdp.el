@@ -19,11 +19,15 @@
 
 (require 'cl-lib)
 (require 'ert)
+(require 'seq)
 (require 'subr-x)
 
 (declare-function cdp-close "cdp")
 (declare-function cdp-find-chrome-executable "cdp")
 (declare-function cdp-launch "cdp")
+(declare-function webx-apps-start "webx-apps" (&rest args))
+(declare-function webx-server-port "webx-server" (server))
+(defvar webx-apps--server)
 
 (defun webx-test-cdp-sigpipe-ignored-p ()
   "Return non-nil when SIGPIPE is ignored in the current process."
@@ -50,6 +54,32 @@ FIXTURE-PATH names the script in the diagnostic message."
         (cdp-find-chrome-executable)
       (error nil))))
 
+(defun webx-test-cdp-fixture-serve (&optional env-prefix)
+  "Start `webx-apps' on a local fixture port, signal readiness, and wait.
+ENV-PREFIX defaults to \"WEBX_TEST\" and names `<PREFIX>_PORT' and
+`<PREFIX>_READY' environment variables."
+  (require 'webx-apps)
+  (let* ((prefix (or env-prefix "WEBX_TEST"))
+         (port (string-to-number (or (getenv (concat prefix "_PORT")) "0")))
+         (ready (getenv (concat prefix "_READY"))))
+    (webx-apps-start :host "127.0.0.1" :port port :mode 'local-only)
+    (when ready
+      (write-region (number-to-string (webx-server-port webx-apps--server))
+                    nil ready nil 'silent))
+    (unless (daemonp)
+      (while t
+        (accept-process-output nil 0.05)))))
+
+(defun webx-test-cdp--fixture-load-path-args (project-root)
+  "Return `-L' CLI arguments for the fixture daemon serving PROJECT-ROOT.
+Forwards the directory containing `webx-test-cdp' so consumer fixture
+scripts do not hardcode developer checkout paths."
+  (let ((dirs (list project-root)))
+    (when-let* ((lib (locate-library "webx-test-cdp")))
+      (push (file-name-directory lib) dirs))
+    (seq-mapcat (lambda (d) (list "-L" (directory-file-name d)))
+                (seq-uniq (delq nil dirs)))))
+
 (cl-defun webx-test-cdp-call-with-fixture
     (body-fn &key root fixture (prefix "") (env-prefix "WEBX_TEST")
              (daemon-prefix "webx-cdp") (timeout 15.0))
@@ -74,9 +104,11 @@ readiness waiting in seconds."
                   process-environment))
          (proc (make-process
                 :name (concat daemon-prefix "-fixture")
-                :command (list "emacs" "-Q"
-                               (concat "--fg-daemon=" daemon-name)
-                               "-l" fixture-script)
+                :command (append (list "emacs" "-Q"
+                                       (concat "--fg-daemon=" daemon-name))
+                                 (webx-test-cdp--fixture-load-path-args
+                                  project-root)
+                                 (list "-l" fixture-script))
                 :buffer nil
                 :stderr stderr-buf
                 :connection-type 'pipe

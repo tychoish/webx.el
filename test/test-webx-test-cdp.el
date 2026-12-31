@@ -10,10 +10,18 @@
   (add-to-list 'load-path (expand-file-name ".." dir)))
 
 (require 'ert)
+(require 'seq)
 (require 'webx-test-cdp)
 
 (ert-deftest test-webx-test-cdp-sigpipe-check ()
   (should (booleanp (not (not (webx-test-cdp-sigpipe-ignored-p))))))
+
+(ert-deftest test-webx-test-cdp-fixture-load-path-args ()
+  (let ((args (webx-test-cdp--fixture-load-path-args "/tmp/example-app")))
+    (should (member "-L" args))
+    (should (member "/tmp/example-app" args))
+    (should (seq-every-p #'stringp args))
+    (should (zerop (% (length args) 2)))))
 
 (ert-deftest test-webx-test-cdp-run-cases-reports-failures ()
   (let ((ran nil))
