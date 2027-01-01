@@ -41,7 +41,7 @@
       `(script ,attrs ,(or inline "")))))
 
 (cl-defun webx-dom-page (&key title body styles extra-css scripts head-extra
-                              header nav footer body-attrs full-bleed
+                              header nav footer body-attrs full-bleed interactive-widget
                               (include-base-css t) (lang "en"))
   "Build an HTML5 page `dom' node with mobile viewport defaults.
 TITLE sets `<title>'.  BODY is a `dom' node or list of nodes placed
@@ -52,7 +52,8 @@ HEAD-EXTRA is appended inside `<head>'.  HEADER, NAV, and FOOTER are
 optional `dom' nodes.  BODY-ATTRS is an alist of attributes for
 `<body>'.  When FULL-BLEED is non-nil, add `webx-main--full-bleed' to
 `<main>'.  When INCLUDE-BASE-CSS is non-nil (default), prepend
-`webx-css-base-stylesheet'.  LANG sets `<html lang=...>'."
+`webx-css-base-stylesheet'.  LANG sets `<html lang=...>'.
+INTERACTIVE-WIDGET sets the viewport keyboard resize behavior when non-nil."
   (let* ((rules (append (when include-base-css (webx-css-base-stylesheet))
                         (apply #'append styles)))
          (css (concat (webx-css-render rules) (or extra-css "")))
@@ -70,7 +71,10 @@ optional `dom' nodes.  BODY-ATTRS is an alist of attributes for
            (head nil
                  (meta ((charset . "utf-8")))
                  (meta ((name . "viewport")
-                        (content . "width=device-width, initial-scale=1, viewport-fit=cover")))
+                        (content . ,(concat "width=device-width, initial-scale=1, viewport-fit=cover"
+                                           (if interactive-widget
+                                               (concat ", interactive-widget=" interactive-widget)
+                                             "")))))
                  (title nil ,(or title "webx"))
                  (style nil ,css)
                  ,@head-extra)

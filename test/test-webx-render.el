@@ -87,6 +87,14 @@
     (should (string-match-p "aria-current=\"page\"" html))
     (should (string-match-p "webx-main--has-bottom-nav" html))))
 
+(ert-deftest test-webx-dom-page-keyboard-resize ()
+  "Viewport keyboard resizing is an explicit opt-in."
+  (let ((default (webx-dom-render (webx-dom-page :title "Default")))
+        (resized (webx-dom-render
+                  (webx-dom-page :title "Capture" :interactive-widget "resizes-content"))))
+    (should-not (string-search "interactive-widget=" default))
+    (should (string-search "interactive-widget=resizes-content" resized))))
+
 (ert-deftest test-webx-dom-widgets ()
   "Render disclosure, tree, drawer, modal, card, and composer widgets."
   (let ((tree (webx-dom-render
