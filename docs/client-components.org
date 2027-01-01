@@ -159,3 +159,13 @@ extraction and imported-HTML sanitization. The shared factories own listener
 lifecycle, keyboard mechanics, generic responsive preferences, cache storage
 and text-safe metadata/breadcrumb structures. Keeping these boundaries explicit
 avoids importing one application's state machine into a component library.
+
+* Installable web apps
+
+~webx-manifest-routes~ returns a manifest route and routes for the app's
+icon files. Supply the app's name, short name and icon specifications; the
+request mount prefix determines the start URL and scope. Add
+~(webx-manifest-head prefix)~ to ~webx-dom-page~'s ~:head-extra~. Serve
+192- and 512-pixel PNG icons for Android installation. Installation requires
+a secure origin (HTTPS or localhost). The manifest does not provide offline
+behavior; add a service worker only if the app supports it.
