@@ -77,6 +77,8 @@ startup error so later tests fail fast.  LAUNCH-ARGS pass to `cdp-launch'."
   (if (and webx-test--browser-transport
            (cdp-transport--alive-p webx-test--browser-transport))
       webx-test--browser-transport
+    (when webx-test--browser-transport
+      (webx-test-close-browser))
     (condition-case err
         (setq webx-test--browser-transport
               (apply #'cdp-launch launch-args))
