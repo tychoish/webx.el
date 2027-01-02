@@ -158,25 +158,31 @@ When nil, uses `webx-test-cdp--default-health-check'.")
   "Return path to the owner metadata file inside LOCK-DIR."
   (expand-file-name "owner.eld" lock-dir))
 
+(defun webx-test-cdp--read-proc-starttime (stat-file)
+  "Read kernel `starttime' ticks (field 22) from STAT-FILE, or nil.
+Kept local to avoid coupling to private `cdp-transport--*' helpers and
+to retain compatibility with older `cdp.el' releases."
+  (condition-case nil
+      (with-temp-buffer
+        (insert-file-contents stat-file)
+        (let ((s (buffer-string)))
+          (when (string-match ".*)" s)
+            (let* ((fields (split-string (substring s (match-end 0))))
+                   ;; Field 22 (1-indexed) is 19 elements after ')'.
+                   (ticks (car (nthcdr 19 fields))))
+              (when ticks
+                (cons 'proc-ticks (string-to-number ticks)))))))
+    (error nil)))
+
 (defun webx-test-cdp--pid-start-time (pid)
   "Return immutable OS start-time token for PID, or nil.
 Prefers kernel `starttime' ticks from `/proc/PID/stat' (zero wall-clock
 jitter), falling back to `process-attributes' `start'."
   (when (and (integerp pid) (> pid 0))
     (let ((stat-file (format "/proc/%d/stat" pid)))
-      (if (file-readable-p stat-file)
-          (condition-case nil
-              (with-temp-buffer
-                (insert-file-contents stat-file)
-                (let* ((s (buffer-string))
-                       (rparen (and (string-match ".*)" s) (match-end 0))))
-                  (when rparen
-                    (let ((fields (split-string (substring s rparen))))
-                      ;; Field 22 (1-indexed) is index 19 after ')'.
-                      (when (>= (length fields) 20)
-                        (cons 'proc-ticks (string-to-number (nth 19 fields))))))))
-            (error nil))
-        (cdr (assq 'start (process-attributes pid)))))))
+      (or (and (file-readable-p stat-file)
+               (webx-test-cdp--read-proc-starttime stat-file))
+          (cdr (assq 'start (process-attributes pid)))))))
 
 (defun webx-test-cdp--start-time-matches-p (actual expected)
   "Return non-nil when ACTUAL and EXPECTED represent the same process start.
@@ -277,7 +283,7 @@ slots whose recorded browser PID is still alive."
   "Return non-nil when another live Emacs process is waiting for a slot."
   (let ((dir (webx-test-cdp--admission-dir)))
     (when (file-directory-p dir)
-      (cl-some
+      (seq-some
        (lambda (file)
          (let ((meta (condition-case nil
                          (with-temp-buffer
@@ -461,13 +467,17 @@ admission timeout."
         (not (cdp-transport-process-alive-p tr)))
        (t t)))))
 
+(defun webx-test-cdp--can-apply-context-limit-p (tr limit)
+  "Return non-nil when LIMIT can be applied to transport TR."
+  (and tr limit
+       (fboundp 'cdp-transport-max-contexts)
+       (recordp tr)
+       (eq (type-of tr) 'cdp-transport)
+       (null (cl-struct-slot-value 'cdp-transport 'max-contexts tr))))
+
 (defun webx-test-cdp--apply-context-limit (tr limit)
   "Apply context LIMIT to transport TR when supported by installed `cdp.el'."
-  (when (and tr limit
-             (fboundp 'cdp-transport-max-contexts)
-             (recordp tr)
-             (eq (type-of tr) 'cdp-transport)
-             (null (cl-struct-slot-value 'cdp-transport 'max-contexts tr)))
+  (when (webx-test-cdp--can-apply-context-limit-p tr limit)
     (setf (cl-struct-slot-value 'cdp-transport 'max-contexts tr) limit)))
 
 (defun webx-test-cdp--launch-admitted (lease launch-args)
@@ -495,13 +505,17 @@ keyword errors against older `cdp.el' releases."
     (cancel-timer webx-test--browser-idle-timer))
   (setq webx-test--browser-idle-timer nil))
 
+(defun webx-test-cdp--idle-evictable-p ()
+  "Return non-nil when the shared browser is ready, unleased, and live."
+  (and (eq webx-test--browser-state 'ready)
+       (zerop webx-test--browser-active-leases)
+       webx-test--browser-transport))
+
 (defun webx-test-cdp--idle-evict (generation)
   "Close the shared browser if GENERATION is still current and unleased."
   (setq webx-test--browser-idle-timer nil)
   (when (and (eql generation webx-test--browser-generation)
-             (eq webx-test--browser-state 'ready)
-             (zerop webx-test--browser-active-leases)
-             webx-test--browser-transport)
+             (webx-test-cdp--idle-evictable-p))
     (webx-test-close-browser)))
 
 (defun webx-test-cdp--schedule-idle-evict ()
@@ -509,9 +523,7 @@ keyword errors against older `cdp.el' releases."
   (webx-test-cdp--cancel-idle-timer)
   (when (and (numberp webx-test-cdp-idle-timeout)
              (>= webx-test-cdp-idle-timeout 0)
-             (eq webx-test--browser-state 'ready)
-             (zerop webx-test--browser-active-leases)
-             webx-test--browser-transport)
+             (webx-test-cdp--idle-evictable-p))
     (let ((gen webx-test--browser-generation))
       (setq webx-test--browser-idle-timer
             (run-with-timer webx-test-cdp-idle-timeout nil
@@ -585,6 +597,18 @@ BASE-URL defaults to \"about:blank\"."
     (cdp-page-clear-errors page)
     (cdp-page-goto page (or base-url "about:blank"))))
 
+(defun webx-test-cdp--assert-acquirable-state ()
+  "Signal an error when shared browser state disallows acquisition."
+  (pcase webx-test--browser-state
+    ('starting
+     (error "Reentrant Chromium acquisition while browser is starting"))
+    ('closing
+     (error "Reentrant Chromium acquisition while browser is closing"))
+    ('quarantined
+     (error "Shared Chromium slot is quarantined after incomplete cleanup; refusing to relaunch")))
+  (when webx-test--browser-error
+    (signal (car webx-test--browser-error) (cdr webx-test--browser-error))))
+
 (defun webx-test-cdp--ensure-browser (launch-args &optional take-lease)
   "Return the healthy shared `cdp-transport' matching LAUNCH-ARGS.
 When TAKE-LEASE is non-nil, increments `webx-test--browser-active-leases'.
@@ -594,15 +618,7 @@ while an active lease is held."
   (unless webx-test--browser-cleanup-registered
     (add-hook 'kill-emacs-hook #'webx-test-close-browser)
     (setq webx-test--browser-cleanup-registered t))
-  (pcase webx-test--browser-state
-    ('starting
-     (error "Reentrant Chromium acquisition while browser is starting"))
-    ('closing
-     (error "Reentrant Chromium acquisition while browser is closing"))
-    ('quarantined
-     (error "Shared Chromium slot is quarantined after incomplete cleanup; refusing to relaunch")))
-  (when webx-test--browser-error
-    (signal (car webx-test--browser-error) (cdr webx-test--browser-error)))
+  (webx-test-cdp--assert-acquirable-state)
   (webx-test-cdp--cancel-idle-timer)
   (let* ((config (webx-test-cdp--normalize-launch-config launch-args))
          (existing webx-test--browser-transport)
