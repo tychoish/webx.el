@@ -461,15 +461,31 @@ admission timeout."
         (not (cdp-transport-process-alive-p tr)))
        (t t)))))
 
+(defun webx-test-cdp--apply-context-limit (tr limit)
+  "Apply context LIMIT to transport TR when supported by installed `cdp.el'."
+  (when (and tr limit
+             (fboundp 'cdp-transport-max-contexts)
+             (recordp tr)
+             (eq (type-of tr) 'cdp-transport)
+             (null (cl-struct-slot-value 'cdp-transport 'max-contexts tr)))
+    (setf (cl-struct-slot-value 'cdp-transport 'max-contexts tr) limit)))
+
 (defun webx-test-cdp--launch-admitted (lease launch-args)
   "Launch Chromium with LAUNCH-ARGS under admission LEASE.
-Always passes `:max-contexts webx-test-cdp-max-contexts' unless the
-caller explicitly specified `:max-contexts'."
-  (let* ((args (if (plist-member launch-args :max-contexts)
-                   launch-args
-                 (append launch-args
-                         (list :max-contexts webx-test-cdp-max-contexts))))
+Applies `webx-test-cdp-max-contexts' on the returned transport when the
+installed `cdp.el' supports `cdp-transport-max-contexts', avoiding hard
+keyword errors against older `cdp.el' releases."
+  (let* ((limit (if (plist-member launch-args :max-contexts)
+                    (plist-get launch-args :max-contexts)
+                  webx-test-cdp-max-contexts))
+         (args (if (and (plist-member launch-args :max-contexts)
+                        (not (fboundp 'cdp-transport-max-contexts)))
+                   (let ((copy (copy-sequence launch-args)))
+                     (cl-remf copy :max-contexts)
+                     copy)
+                 launch-args))
          (tr (apply #'cdp-launch args)))
+    (webx-test-cdp--apply-context-limit tr limit)
     (webx-test-cdp--record-browser-on-admission lease tr)
     tr))
 
