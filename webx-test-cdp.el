@@ -29,6 +29,10 @@
 (declare-function cdp-page-clear-errors "cdp")
 (declare-function cdp-page-goto "cdp")
 (declare-function cdp-transport--alive-p "cdp")
+(declare-function cdp-transport-pid "cdp")
+(declare-function cdp-transport-process-alive-p "cdp")
+(declare-function cdp-transport-process-group-owned "cdp")
+(declare-function cdp-transport-process-start-time "cdp")
 (declare-function webx-apps-start "webx-apps" (&rest args))
 (declare-function webx-server-port "webx-server" (server))
 (declare-function webx-test-coverage-process-scripts "webx-test-coverage" (scripts url-map project-root &rest args))
@@ -36,6 +40,41 @@
 (declare-function webx-test-coverage-write-lcov "webx-test-coverage" (table path &rest args))
 (defvar cdp-browser-coverage-callback)
 (defvar webx-apps--server)
+
+(defgroup webx-test-cdp nil
+  "Headless Chromium admission and fixture harness settings."
+  :group 'webx
+  :prefix "webx-test-cdp-")
+
+(defcustom webx-test-cdp-admission-dir nil
+  "Directory holding cross-process Chromium admission slot locks.
+When nil, resolves dynamically from `WEBX_TEST_CDP_ADMISSION_DIR',
+`XDG_RUNTIME_DIR', or `temporary-file-directory'."
+  :type '(choice (const :tag "Auto" nil)
+                 (directory :tag "Lock directory"))
+  :group 'webx-test-cdp)
+
+(defcustom webx-test-cdp-admission-timeout 30.0
+  "Maximum seconds to wait for the host Chromium admission slot."
+  :type 'number
+  :group 'webx-test-cdp)
+
+(defcustom webx-test-cdp-admission-poll-interval 0.05
+  "Polling interval in seconds while waiting for an admission slot."
+  :type 'number
+  :group 'webx-test-cdp)
+
+(defcustom webx-test-cdp-owner-init-grace 1.0
+  "Seconds to wait for a newly created slot lock to publish `owner.eld'."
+  :type 'number
+  :group 'webx-test-cdp)
+
+(defcustom webx-test-cdp-max-contexts 2
+  "Maximum concurrent isolated CDP contexts allowed per admitted test job.
+Initial value of 2 covers nested context-isolation tests without allowing
+unbounded tabs."
+  :type 'natnum
+  :group 'webx-test-cdp)
 
 (defvar webx-test--browser-transport nil
   "Shared global `cdp-transport' used by `webx-test-require-browser'.")
@@ -46,14 +85,342 @@
 (defvar webx-test--browser-cleanup-registered nil
   "Non-nil once `webx-test-close-browser' is added to `kill-emacs-hook'.")
 
+(defvar webx-test--browser-admission-slot nil
+  "Admission lease plist currently held for the shared global browser.")
+
+(defvar webx-test--held-admission-tokens nil
+  "List of admission slot tokens currently held by this Emacs process.")
+
+(defun webx-test-cdp--admission-dir ()
+  "Return the resolved host-local admission lock directory."
+  (or webx-test-cdp-admission-dir
+      (let ((env-dir (getenv "WEBX_TEST_CDP_ADMISSION_DIR")))
+        (when (and env-dir (not (string-empty-p env-dir)))
+          env-dir))
+      (expand-file-name
+       "webx-cdp-admission"
+       (or (let ((xdg (getenv "XDG_RUNTIME_DIR")))
+             (and xdg (not (string-empty-p xdg)) xdg))
+           temporary-file-directory))))
+
+(defun webx-test-cdp--ensure-admission-dir ()
+  "Create and return the admission directory, signalling on failure."
+  (let ((dir (webx-test-cdp--admission-dir)))
+    (condition-case err
+        (unless (file-directory-p dir)
+          (make-directory dir t))
+      (file-error
+       (error "Cannot create Chromium admission directory %s: %s"
+              dir (error-message-string err))))
+    (unless (file-writable-p dir)
+      (error "Chromium admission directory is not writable: %s" dir))
+    dir))
+
+(defun webx-test-cdp--slot-lock-dir ()
+  "Return path to the single host-wide Chromium admission lock directory."
+  (expand-file-name "slot-0.lock" (webx-test-cdp--ensure-admission-dir)))
+
+(defun webx-test-cdp--owner-file (lock-dir)
+  "Return path to the owner metadata file inside LOCK-DIR."
+  (expand-file-name "owner.eld" lock-dir))
+
+(defun webx-test-cdp--pid-start-time (pid)
+  "Return OS start-time token for PID via `process-attributes', or nil."
+  (when (and (integerp pid) (> pid 0))
+    (cdr (assq 'start (process-attributes pid)))))
+
+(defun webx-test-cdp--pid-alive-p (pid &optional expected-start-time)
+  "Return non-nil when PID is alive and matches EXPECTED-START-TIME.
+When EXPECTED-START-TIME is nil, checks only that PID exists and is not
+a zombie."
+  (when (and (integerp pid) (> pid 0))
+    (when-let* ((attrs (process-attributes pid))
+                (state (cdr (assq 'state attrs))))
+      (and (not (equal state "Z"))
+           (or (null expected-start-time)
+               (equal (cdr (assq 'start attrs)) expected-start-time))))))
+
+(defun webx-test-cdp--write-owner-metadata (lock-dir metadata)
+  "Atomically write METADATA plist to `owner.eld' inside LOCK-DIR."
+  (let* ((target (webx-test-cdp--owner-file lock-dir))
+         (tmp (expand-file-name
+               (format ".owner-%d-%d.tmp" (emacs-pid) (random 1000000))
+               lock-dir))
+         (coding-system-for-write 'utf-8-unix))
+    (with-temp-file tmp
+      (prin1 metadata (current-buffer))
+      (insert "\n"))
+    (rename-file tmp target t)
+    metadata))
+
+(defun webx-test-cdp--read-owner-metadata (lock-dir)
+  "Read and return the owner plist from LOCK-DIR, or nil if absent/unreadable."
+  (let ((file (webx-test-cdp--owner-file lock-dir)))
+    (when (file-readable-p file)
+      (condition-case nil
+          (with-temp-buffer
+            (insert-file-contents file)
+            (goto-char (point-min))
+            (read (current-buffer)))
+        (error nil)))))
+
+(defun webx-test-cdp--self-owns-p (owner)
+  "Return non-nil when OWNER metadata belongs to this Emacs process."
+  (and owner
+       (eql (plist-get owner :pid) (emacs-pid))
+       (equal (plist-get owner :start-time)
+              (webx-test-cdp--pid-start-time (emacs-pid)))))
+
+(defun webx-test-cdp--try-reclaim-stale-slot (lock-dir owner)
+  "Reclaim LOCK-DIR if OWNER Emacs and its browser are both dead.
+Returns non-nil when reclaimed.  Refuses to reclaim quarantined slots or
+slots whose recorded browser PID is still alive."
+  (when (and owner (not (eq (plist-get owner :state) 'quarantined)))
+    (let ((owner-pid (plist-get owner :pid))
+          (owner-start (plist-get owner :start-time))
+          (browser-pid (plist-get owner :browser-pid))
+          (browser-start (plist-get owner :browser-start-time)))
+      (when (and (not (webx-test-cdp--pid-alive-p owner-pid owner-start))
+                 (not (webx-test-cdp--pid-alive-p browser-pid browser-start)))
+        (let ((grave (format "%s.stale-%d-%d"
+                             lock-dir (emacs-pid) (random 1000000))))
+          (condition-case nil
+              (progn
+                (rename-file lock-dir grave)
+                (ignore-errors (delete-directory grave t))
+                t)
+            (file-error nil)))))))
+
+(defun webx-test-cdp--touch-waiter-marker (dir token)
+  "Create a waiter marker file for TOKEN in DIR and return its path."
+  (let ((path (expand-file-name
+               (format "waiter-%d-%s" (emacs-pid) token) dir)))
+    (condition-case nil
+        (with-temp-file path
+          (prin1 (list :pid (emacs-pid)
+                       :start-time (webx-test-cdp--pid-start-time (emacs-pid))
+                       :token token)
+                 (current-buffer)))
+      (file-error nil))
+    path))
+
+(defun webx-test-cdp--has-waiters-p ()
+  "Return non-nil when another live Emacs process is waiting for a slot."
+  (let ((dir (webx-test-cdp--admission-dir)))
+    (when (file-directory-p dir)
+      (cl-some
+       (lambda (file)
+         (let ((meta (condition-case nil
+                         (with-temp-buffer
+                           (insert-file-contents file)
+                           (goto-char (point-min))
+                           (read (current-buffer)))
+                       (error nil))))
+           (cond
+            ((null meta) nil)
+            ((webx-test-cdp--pid-alive-p
+              (plist-get meta :pid) (plist-get meta :start-time))
+             (not (eql (plist-get meta :pid) (emacs-pid))))
+            (t
+             (ignore-errors (delete-file file))
+             nil))))
+       (directory-files dir t "\\`waiter-")))))
+
+(defun webx-test-cdp--inspect-busy-slot (lock-dir missing-since)
+  "Inspect busy LOCK-DIR and return an action symbol.
+Returns `retry' after reclaiming a stale dead owner, `wait' while a live
+owner holds the slot, or signals an error for self-deadlock, quarantine,
+live-orphan ownership, or missing owner metadata past grace period."
+  (let ((owner (webx-test-cdp--read-owner-metadata lock-dir)))
+    (cond
+     ((null owner)
+      (if (and missing-since
+               (> (- (float-time) missing-since)
+                  webx-test-cdp-owner-init-grace))
+          (error "Chromium admission slot %s has missing/corrupted owner metadata; refusing to bypass"
+                 lock-dir)
+        'wait))
+     ((eq (plist-get owner :state) 'quarantined)
+      (error "Chromium admission slot %s is quarantined (pid=%S browser-pid=%S reason=%S); clean up before retrying"
+             lock-dir
+             (plist-get owner :pid)
+             (plist-get owner :browser-pid)
+             (plist-get owner :reason)))
+     ((webx-test-cdp--self-owns-p owner)
+      (error "Chromium admission slot %s is already held by this Emacs process (pid=%d); refusing to self-deadlock"
+             lock-dir (emacs-pid)))
+     ((webx-test-cdp--pid-alive-p
+       (plist-get owner :pid) (plist-get owner :start-time))
+      'wait)
+     ((webx-test-cdp--pid-alive-p
+       (plist-get owner :browser-pid) (plist-get owner :browser-start-time))
+      (ignore-errors
+        (webx-test-cdp--write-owner-metadata
+         lock-dir
+         (plist-put (plist-put (copy-sequence owner) :state 'quarantined)
+                    :reason "owner exited while browser process remained alive")))
+      (error "Chromium admission slot %s owner pid=%S exited with live orphan browser pid=%S; refusing to recycle slot"
+             lock-dir
+             (plist-get owner :pid)
+             (plist-get owner :browser-pid)))
+     ((webx-test-cdp--try-reclaim-stale-slot lock-dir owner)
+      'retry)
+     (t 'wait))))
+
+(cl-defun webx-test-cdp--acquire-admission (&optional (timeout webx-test-cdp-admission-timeout))
+  "Acquire the single host-wide Chromium admission slot within TIMEOUT.
+Returns a lease plist identifying the acquired slot.  Signals an error
+on self-held deadlock, quarantined slot, missing/unwritable state, or
+admission timeout."
+  (when webx-test--held-admission-tokens
+    (error "Chromium admission slot already held by this Emacs process (tokens=%S); refusing to self-deadlock"
+           webx-test--held-admission-tokens))
+  (let* ((dir (webx-test-cdp--ensure-admission-dir))
+         (lock-dir (expand-file-name "slot-0.lock" dir))
+         (token (format "%d-%d-%d" (emacs-pid) (random 1000000000)
+                        (truncate (* 1000 (float-time)))))
+         (deadline (+ (float-time) (max 0.0 timeout)))
+         (missing-since nil)
+         (waiter-file nil)
+         (lease nil))
+    (unwind-protect
+        (progn
+          (while (not lease)
+            (condition-case nil
+                (progn
+                  (make-directory lock-dir nil)
+                  (let ((meta (list :pid (emacs-pid)
+                                    :start-time (webx-test-cdp--pid-start-time (emacs-pid))
+                                    :browser-pid nil
+                                    :browser-start-time nil
+                                    :browser-pgrp-owned nil
+                                    :acquired-at (float-time)
+                                    :token token
+                                    :state 'starting)))
+                    (condition-case err
+                        (webx-test-cdp--write-owner-metadata lock-dir meta)
+                      (error
+                       (ignore-errors (delete-directory lock-dir t))
+                       (signal (car err) (cdr err))))
+                    (push token webx-test--held-admission-tokens)
+                    (setq lease (list :lock-dir lock-dir
+                                      :token token
+                                      :metadata meta))))
+              (file-already-exists
+               (unless waiter-file
+                 (setq waiter-file
+                       (webx-test-cdp--touch-waiter-marker dir token)))
+               (unless (webx-test-cdp--read-owner-metadata lock-dir)
+                 (unless missing-since (setq missing-since (float-time))))
+               (when (webx-test-cdp--read-owner-metadata lock-dir)
+                 (setq missing-since nil))
+               (let ((action (webx-test-cdp--inspect-busy-slot
+                              lock-dir missing-since)))
+                 (when (eq action 'wait)
+                   (when (>= (float-time) deadline)
+                     (let ((owner (webx-test-cdp--read-owner-metadata lock-dir)))
+                       (error "Timed out after %ss waiting for Chromium admission slot %s (holder pid=%S browser-pid=%S state=%S)"
+                              timeout lock-dir
+                              (plist-get owner :pid)
+                              (plist-get owner :browser-pid)
+                              (plist-get owner :state))))
+                   (accept-process-output
+                    nil (min (max 0.01 webx-test-cdp-admission-poll-interval)
+                             (max 0.01 (- deadline (float-time))))))))))
+          lease)
+      (when (and waiter-file (file-exists-p waiter-file))
+        (ignore-errors (delete-file waiter-file))))))
+
+(defun webx-test-cdp--update-admission (lease &rest props)
+  "Update LEASE's persisted `owner.eld' metadata with plist PROPS."
+  (when lease
+    (let* ((lock-dir (plist-get lease :lock-dir))
+           (meta (copy-sequence (plist-get lease :metadata))))
+      (while props
+        (setq meta (plist-put meta (car props) (cadr props))
+              props (cddr props)))
+      (plist-put lease :metadata meta)
+      (when (file-directory-p lock-dir)
+        (webx-test-cdp--write-owner-metadata lock-dir meta)))))
+
+(defun webx-test-cdp--record-browser-on-admission (lease tr)
+  "Record browser transport TR's PID identity on admission LEASE."
+  (when (and lease tr)
+    (webx-test-cdp--update-admission
+     lease
+     :browser-pid (and (fboundp 'cdp-transport-pid) (cdp-transport-pid tr))
+     :browser-start-time (and (fboundp 'cdp-transport-process-start-time)
+                              (cdp-transport-process-start-time tr))
+     :browser-pgrp-owned (and (fboundp 'cdp-transport-process-group-owned)
+                              (cdp-transport-process-group-owned tr))
+     :state 'ready)))
+
+(defun webx-test-cdp--quarantine-admission (lease reason)
+  "Mark LEASE quarantined with REASON instead of releasing it."
+  (when lease
+    (let ((token (plist-get lease :token)))
+      (setq webx-test--held-admission-tokens
+            (delq token webx-test--held-admission-tokens)))
+    (ignore-errors
+      (webx-test-cdp--update-admission lease :state 'quarantined :reason reason))
+    (message "webx-test-cdp: quarantined slot %s: %s"
+             (plist-get lease :lock-dir) reason)))
+
+(defun webx-test-cdp--release-admission (lease)
+  "Release admission LEASE after confirming owned cleanup completed."
+  (when lease
+    (let ((lock-dir (plist-get lease :lock-dir))
+          (token (plist-get lease :token)))
+      (setq webx-test--held-admission-tokens
+            (delq token webx-test--held-admission-tokens))
+      (when (file-directory-p lock-dir)
+        (let ((owner (webx-test-cdp--read-owner-metadata lock-dir)))
+          (when (or (null owner) (equal (plist-get owner :token) token))
+            (ignore-errors (delete-directory lock-dir t))))))))
+
+(defun webx-test-cdp--close-transport-ok-p (tr)
+  "Close TR and return non-nil only when cleanup is confirmed complete."
+  (if (not (and tr (fboundp 'cdp-close)))
+      t
+    (let ((status (condition-case err
+                      (cdp-close tr)
+                    (error (list :ok nil :errors (list (error-message-string err)))))))
+      (cond
+       ((and (consp status) (plist-member status :ok))
+        (plist-get status :ok))
+       ((fboundp 'cdp-transport-process-alive-p)
+        (not (cdp-transport-process-alive-p tr)))
+       (t t)))))
+
+(defun webx-test-cdp--launch-admitted (lease launch-args)
+  "Launch Chromium with LAUNCH-ARGS under admission LEASE.
+Always passes `:max-contexts webx-test-cdp-max-contexts' unless the
+caller explicitly specified `:max-contexts'."
+  (let* ((args (if (plist-member launch-args :max-contexts)
+                   launch-args
+                 (append launch-args
+                         (list :max-contexts webx-test-cdp-max-contexts))))
+         (tr (apply #'cdp-launch args)))
+    (webx-test-cdp--record-browser-on-admission lease tr)
+    tr))
+
 (defun webx-test-close-browser ()
   "Close the shared global CDP browser transport and clear cached state.
-Safe to call repeatedly or from `kill-emacs-hook'."
-  (let ((tr webx-test--browser-transport))
+Releases the host admission slot only after cleanup is confirmed;
+otherwise quarantines the slot so another job cannot overlap a surviving
+process.  Safe to call repeatedly or from `kill-emacs-hook'."
+  (let ((tr webx-test--browser-transport)
+        (lease webx-test--browser-admission-slot))
     (setq webx-test--browser-transport nil
-          webx-test--browser-error nil)
-    (when (and tr (fboundp 'cdp-close))
-      (ignore-errors (cdp-close tr)))))
+          webx-test--browser-error nil
+          webx-test--browser-admission-slot nil)
+    (let ((ok (webx-test-cdp--close-transport-ok-p tr)))
+      (when lease
+        (if ok
+            (webx-test-cdp--release-admission lease)
+          (webx-test-cdp--quarantine-admission
+           lease "cdp-close reported incomplete cleanup")))
+      ok)))
 
 (defun webx-test-reset-browser-state (page &optional base-url)
   "Reset PAGE between tests by clearing errors and navigating to BASE-URL.
@@ -66,8 +433,10 @@ BASE-URL defaults to \"about:blank\"."
 (defun webx-test-require-browser (&rest launch-args)
   "Return the shared global CDP browser transport, launching it lazily.
 Loads `cdp' only on demand so runtime consumers remain free of it.
-Registers `webx-test-close-browser' on `kill-emacs-hook' and caches any
-startup error so later tests fail fast.  LAUNCH-ARGS pass to `cdp-launch'."
+Acquires the host admission slot before launching and retains it for the
+entire lifetime of the cached browser.  Registers
+`webx-test-close-browser' on `kill-emacs-hook' and caches any startup
+error so later tests fail fast.  LAUNCH-ARGS pass to `cdp-launch'."
   (require 'cdp)
   (unless webx-test--browser-cleanup-registered
     (add-hook 'kill-emacs-hook #'webx-test-close-browser)
@@ -77,14 +446,25 @@ startup error so later tests fail fast.  LAUNCH-ARGS pass to `cdp-launch'."
   (if (and webx-test--browser-transport
            (cdp-transport--alive-p webx-test--browser-transport))
       webx-test--browser-transport
-    (when webx-test--browser-transport
-      (webx-test-close-browser))
-    (condition-case err
-        (setq webx-test--browser-transport
-              (apply #'cdp-launch launch-args))
-      (error
-       (setq webx-test--browser-error err)
-       (signal (car err) (cdr err))))))
+    (when (and webx-test--browser-transport
+               (not (webx-test-close-browser)))
+      (error "Previous Chromium owner could not be cleaned up; slot quarantined"))
+    (let ((lease (or webx-test--browser-admission-slot
+                     (webx-test-cdp--acquire-admission)))
+          (ok nil))
+      (setq webx-test--browser-admission-slot lease)
+      (unwind-protect
+          (condition-case err
+              (let ((tr (webx-test-cdp--launch-admitted lease launch-args)))
+                (setq webx-test--browser-transport tr
+                      ok t)
+                tr)
+            (error
+             (setq webx-test--browser-error err)
+             (signal (car err) (cdr err))))
+        (unless ok
+          (setq webx-test--browser-admission-slot nil)
+          (webx-test-cdp--release-admission lease))))))
 
 (defun webx-test-cdp-default-url-map (project-root)
   "Return default coverage URL-map alist for PROJECT-ROOT's `assets/dist/'."
@@ -355,9 +735,11 @@ variables passed to the fixture daemon.  BASE concatenates ORIGIN and
 PREFIX.  TIMEOUT bounds readiness waiting in seconds."
   (require 'cdp)
   (let ((state nil)
+        (lease nil)
         (tr nil))
     (unwind-protect
         (progn
+          (setq lease (webx-test-cdp--acquire-admission))
           (setq state (webx-test-cdp--start-fixture
                        :root root
                        :fixture fixture
@@ -367,10 +749,14 @@ PREFIX.  TIMEOUT bounds readiness waiting in seconds."
                        :env-prefix env-prefix
                        :daemon-prefix daemon-prefix
                        :timeout timeout))
-          (setq tr (cdp-launch))
+          (setq tr (webx-test-cdp--launch-admitted lease nil))
           (funcall body-fn tr (plist-get state :base) (plist-get state :origin)))
-      (when tr
-        (ignore-errors (cdp-close tr)))
+      (let ((close-ok (if tr (webx-test-cdp--close-transport-ok-p tr) t)))
+        (when lease
+          (if close-ok
+              (webx-test-cdp--release-admission lease)
+            (webx-test-cdp--quarantine-admission
+             lease "fixture cdp-close reported incomplete cleanup"))))
       (webx-test-cdp--stop-fixture state))))
 
 (defmacro webx-test-cdp-with-fixture (spec &rest body)
