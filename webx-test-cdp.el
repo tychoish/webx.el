@@ -25,11 +25,13 @@
 
 (declare-function cdp-close "cdp")
 (declare-function cdp-find-chrome-executable "cdp")
+(declare-function cdp-http-json "cdp")
 (declare-function cdp-launch "cdp")
 (declare-function cdp-page-clear-errors "cdp")
 (declare-function cdp-page-goto "cdp")
 (declare-function cdp-transport--alive-p "cdp")
 (declare-function cdp-transport-pid "cdp")
+(declare-function cdp-transport-port "cdp")
 (declare-function cdp-transport-process-alive-p "cdp")
 (declare-function cdp-transport-process-group-owned "cdp")
 (declare-function cdp-transport-process-start-time "cdp")
@@ -76,6 +78,23 @@ unbounded tabs."
   :type 'natnum
   :group 'webx-test-cdp)
 
+(defcustom webx-test-cdp-idle-timeout 30.0
+  "Seconds an unleased cached Chromium browser may stay idle before closing.
+When nil, timer-based idle eviction is disabled (queued waiters still
+trigger immediate yield on lease release)."
+  :type '(choice (const :tag "No timer" nil)
+                 (number :tag "Seconds"))
+  :group 'webx-test-cdp)
+
+(defcustom webx-test-cdp-health-timeout 2.0
+  "Maximum seconds for a cached Chromium health probe before replacement."
+  :type 'number
+  :group 'webx-test-cdp)
+
+(defvar webx-test-cdp-health-check-fn nil
+  "Optional override `(FN TRANSPORT TIMEOUT)' for browser health probes.
+When nil, uses `webx-test-cdp--default-health-check'.")
+
 (defvar webx-test--browser-transport nil
   "Shared global `cdp-transport' used by `webx-test-require-browser'.")
 
@@ -90,6 +109,21 @@ unbounded tabs."
 
 (defvar webx-test--held-admission-tokens nil
   "List of admission slot tokens currently held by this Emacs process.")
+
+(defvar webx-test--browser-state 'idle
+  "Shared browser state: idle, starting, ready, closing, or quarantined.")
+
+(defvar webx-test--browser-generation 0
+  "Monotonic counter incremented on every browser launch or close.")
+
+(defvar webx-test--browser-launch-config nil
+  "Normalized launch-args config matching `webx-test--browser-transport'.")
+
+(defvar webx-test--browser-active-leases 0
+  "Count of active leases currently referencing `webx-test--browser-transport'.")
+
+(defvar webx-test--browser-idle-timer nil
+  "Pending idle-eviction timer for the unleased shared browser.")
 
 (defun webx-test-cdp--admission-dir ()
   "Return the resolved host-local admission lock directory."
@@ -125,9 +159,41 @@ unbounded tabs."
   (expand-file-name "owner.eld" lock-dir))
 
 (defun webx-test-cdp--pid-start-time (pid)
-  "Return OS start-time token for PID via `process-attributes', or nil."
+  "Return immutable OS start-time token for PID, or nil.
+Prefers kernel `starttime' ticks from `/proc/PID/stat' (zero wall-clock
+jitter), falling back to `process-attributes' `start'."
   (when (and (integerp pid) (> pid 0))
-    (cdr (assq 'start (process-attributes pid)))))
+    (let ((stat-file (format "/proc/%d/stat" pid)))
+      (if (file-readable-p stat-file)
+          (condition-case nil
+              (with-temp-buffer
+                (insert-file-contents stat-file)
+                (let* ((s (buffer-string))
+                       (rparen (and (string-match ".*)" s) (match-end 0))))
+                  (when rparen
+                    (let ((fields (split-string (substring s rparen))))
+                      ;; Field 22 (1-indexed) is index 19 after ')'.
+                      (when (>= (length fields) 20)
+                        (cons 'proc-ticks (string-to-number (nth 19 fields))))))))
+            (error nil))
+        (cdr (assq 'start (process-attributes pid)))))))
+
+(defun webx-test-cdp--start-time-matches-p (actual expected)
+  "Return non-nil when ACTUAL and EXPECTED represent the same process start.
+Exact equality for `(proc-ticks . N)' tokens; 2s tolerance for Lisp time
+lists from `process-attributes' to avoid Linux clock-conversion jitter."
+  (cond
+   ((null expected) t)
+   ((null actual) nil)
+   ((and (eq (car-safe actual) 'proc-ticks)
+         (eq (car-safe expected) 'proc-ticks))
+    (eql (cdr actual) (cdr expected)))
+   ((equal actual expected) t)
+   ((and (consp actual) (consp expected)
+         (not (eq (car-safe actual) 'proc-ticks))
+         (not (eq (car-safe expected) 'proc-ticks)))
+    (< (abs (float-time (time-subtract actual expected))) 2.0))
+   (t nil)))
 
 (defun webx-test-cdp--pid-alive-p (pid &optional expected-start-time)
   "Return non-nil when PID is alive and matches EXPECTED-START-TIME.
@@ -138,7 +204,9 @@ a zombie."
                 (state (cdr (assq 'state attrs))))
       (and (not (equal state "Z"))
            (or (null expected-start-time)
-               (equal (cdr (assq 'start attrs)) expected-start-time))))))
+               (webx-test-cdp--start-time-matches-p
+                (webx-test-cdp--pid-start-time pid)
+                expected-start-time))))))
 
 (defun webx-test-cdp--write-owner-metadata (lock-dir metadata)
   "Atomically write METADATA plist to `owner.eld' inside LOCK-DIR."
@@ -168,8 +236,9 @@ a zombie."
   "Return non-nil when OWNER metadata belongs to this Emacs process."
   (and owner
        (eql (plist-get owner :pid) (emacs-pid))
-       (equal (plist-get owner :start-time)
-              (webx-test-cdp--pid-start-time (emacs-pid)))))
+       (webx-test-cdp--start-time-matches-p
+        (webx-test-cdp--pid-start-time (emacs-pid))
+        (plist-get owner :start-time))))
 
 (defun webx-test-cdp--try-reclaim-stale-slot (lock-dir owner)
   "Reclaim LOCK-DIR if OWNER Emacs and its browser are both dead.
@@ -404,22 +473,92 @@ caller explicitly specified `:max-contexts'."
     (webx-test-cdp--record-browser-on-admission lease tr)
     tr))
 
+(defun webx-test-cdp--cancel-idle-timer ()
+  "Cancel any pending shared-browser idle eviction timer."
+  (when (timerp webx-test--browser-idle-timer)
+    (cancel-timer webx-test--browser-idle-timer))
+  (setq webx-test--browser-idle-timer nil))
+
+(defun webx-test-cdp--idle-evict (generation)
+  "Close the shared browser if GENERATION is still current and unleased."
+  (setq webx-test--browser-idle-timer nil)
+  (when (and (eql generation webx-test--browser-generation)
+             (eq webx-test--browser-state 'ready)
+             (zerop webx-test--browser-active-leases)
+             webx-test--browser-transport)
+    (webx-test-close-browser)))
+
+(defun webx-test-cdp--schedule-idle-evict ()
+  "Schedule idle eviction for the current unleased shared browser."
+  (webx-test-cdp--cancel-idle-timer)
+  (when (and (numberp webx-test-cdp-idle-timeout)
+             (>= webx-test-cdp-idle-timeout 0)
+             (eq webx-test--browser-state 'ready)
+             (zerop webx-test--browser-active-leases)
+             webx-test--browser-transport)
+    (let ((gen webx-test--browser-generation))
+      (setq webx-test--browser-idle-timer
+            (run-with-timer webx-test-cdp-idle-timeout nil
+                            #'webx-test-cdp--idle-evict gen)))))
+
+(defun webx-test-cdp--normalize-launch-config (launch-args)
+  "Return canonical key-sorted alist representing plist LAUNCH-ARGS."
+  (let ((pairs nil)
+        (rest launch-args))
+    (while rest
+      (push (cons (car rest) (cadr rest)) pairs)
+      (setq rest (cddr rest)))
+    (sort pairs (lambda (a b)
+                  (string< (symbol-name (car a))
+                           (symbol-name (car b)))))))
+
+(defun webx-test-cdp--default-health-check (tr timeout)
+  "Return non-nil when TR responds to `/json/version' within TIMEOUT.
+Transports without an integer port skip the HTTP probe and return t."
+  (let ((port (and (fboundp 'cdp-transport-port)
+                   (ignore-errors (cdp-transport-port tr)))))
+    (if (not (integerp port))
+        t
+      (and (fboundp 'cdp-http-json)
+           (condition-case nil
+               (not (null (cdp-http-json port "/json/version" timeout)))
+             (error nil))))))
+
+(defun webx-test-cdp--transport-healthy-p (tr)
+  "Return non-nil when TR's WebSocket is open and health check succeeds."
+  (and tr
+       (cdp-transport--alive-p tr)
+       (let ((fn (or webx-test-cdp-health-check-fn
+                     #'webx-test-cdp--default-health-check)))
+         (condition-case nil
+             (not (null (funcall fn tr webx-test-cdp-health-timeout)))
+           (error nil)))))
+
 (defun webx-test-close-browser ()
   "Close the shared global CDP browser transport and clear cached state.
 Releases the host admission slot only after cleanup is confirmed;
 otherwise quarantines the slot so another job cannot overlap a surviving
 process.  Safe to call repeatedly or from `kill-emacs-hook'."
+  (webx-test-cdp--cancel-idle-timer)
   (let ((tr webx-test--browser-transport)
         (lease webx-test--browser-admission-slot))
-    (setq webx-test--browser-transport nil
+    (cl-incf webx-test--browser-generation)
+    (setq webx-test--browser-state 'closing
+          webx-test--browser-transport nil
           webx-test--browser-error nil
-          webx-test--browser-admission-slot nil)
+          webx-test--browser-admission-slot nil
+          webx-test--browser-launch-config nil
+          webx-test--browser-active-leases 0)
     (let ((ok (webx-test-cdp--close-transport-ok-p tr)))
-      (when lease
-        (if ok
-            (webx-test-cdp--release-admission lease)
-          (webx-test-cdp--quarantine-admission
-           lease "cdp-close reported incomplete cleanup")))
+      (if lease
+          (if ok
+              (progn
+                (webx-test-cdp--release-admission lease)
+                (setq webx-test--browser-state 'idle))
+            (webx-test-cdp--quarantine-admission
+             lease "cdp-close reported incomplete cleanup")
+            (setq webx-test--browser-state 'quarantined))
+        (setq webx-test--browser-state (if ok 'idle 'quarantined)))
       ok)))
 
 (defun webx-test-reset-browser-state (page &optional base-url)
@@ -430,41 +569,111 @@ BASE-URL defaults to \"about:blank\"."
     (cdp-page-clear-errors page)
     (cdp-page-goto page (or base-url "about:blank"))))
 
+(defun webx-test-cdp--ensure-browser (launch-args &optional take-lease)
+  "Return the healthy shared `cdp-transport' matching LAUNCH-ARGS.
+When TAKE-LEASE is non-nil, increments `webx-test--browser-active-leases'.
+Rejects reentrant calls during `starting'/`closing' and config mismatch
+while an active lease is held."
+  (require 'cdp)
+  (unless webx-test--browser-cleanup-registered
+    (add-hook 'kill-emacs-hook #'webx-test-close-browser)
+    (setq webx-test--browser-cleanup-registered t))
+  (pcase webx-test--browser-state
+    ('starting
+     (error "Reentrant Chromium acquisition while browser is starting"))
+    ('closing
+     (error "Reentrant Chromium acquisition while browser is closing"))
+    ('quarantined
+     (error "Shared Chromium slot is quarantined after incomplete cleanup; refusing to relaunch")))
+  (when webx-test--browser-error
+    (signal (car webx-test--browser-error) (cdr webx-test--browser-error)))
+  (webx-test-cdp--cancel-idle-timer)
+  (let* ((config (webx-test-cdp--normalize-launch-config launch-args))
+         (existing webx-test--browser-transport)
+         (config-match (equal config webx-test--browser-launch-config))
+         (healthy (and existing
+                       config-match
+                       (webx-test-cdp--transport-healthy-p existing))))
+    (cond
+     (healthy
+      (when take-lease
+        (cl-incf webx-test--browser-active-leases))
+      existing)
+     ((and existing (> webx-test--browser-active-leases 0))
+      (error "Cannot replace actively leased Chromium browser (active=%d, config-match=%S)"
+             webx-test--browser-active-leases config-match))
+     (t
+      (when (and existing (not (webx-test-close-browser)))
+        (error "Previous Chromium owner could not be cleaned up; slot quarantined"))
+      (setq webx-test--browser-state 'starting)
+      (let ((lease nil)
+            (ok nil))
+        (unwind-protect
+            (condition-case err
+                (progn
+                  (setq lease (or webx-test--browser-admission-slot
+                                  (webx-test-cdp--acquire-admission)))
+                  (setq webx-test--browser-admission-slot lease)
+                  (let ((tr (webx-test-cdp--launch-admitted lease launch-args)))
+                    (cl-incf webx-test--browser-generation)
+                    (setq webx-test--browser-transport tr
+                          webx-test--browser-launch-config config
+                          webx-test--browser-state 'ready
+                          ok t)
+                    (when take-lease
+                      (cl-incf webx-test--browser-active-leases))
+                    tr))
+              (error
+               (setq webx-test--browser-error err)
+               (signal (car err) (cdr err))))
+          (unless ok
+            (setq webx-test--browser-admission-slot nil
+                  webx-test--browser-launch-config nil
+                  webx-test--browser-state 'idle)
+            (when lease
+              (webx-test-cdp--release-admission lease)))))))))
+
+(defun webx-test-browser-acquire (&rest launch-args)
+  "Acquire an active lease on the shared Chromium transport for LAUNCH-ARGS.
+Pair every call with `webx-test-browser-release', or prefer
+`webx-test-with-browser-lease'."
+  (webx-test-cdp--ensure-browser launch-args t))
+
+(defun webx-test-browser-release (transport)
+  "Release an active lease on TRANSPORT.
+When active leases drop to zero, yields immediately if another Emacs
+process is waiting for the host admission slot; otherwise schedules
+generation-guarded idle eviction after `webx-test-cdp-idle-timeout'."
+  (when (and transport
+             (eq transport webx-test--browser-transport)
+             (> webx-test--browser-active-leases 0))
+    (cl-decf webx-test--browser-active-leases)
+    (when (and (zerop webx-test--browser-active-leases)
+               (eq webx-test--browser-state 'ready))
+      (if (webx-test-cdp--has-waiters-p)
+          (webx-test-close-browser)
+        (webx-test-cdp--schedule-idle-evict)))))
+
+(defmacro webx-test-with-browser-lease (spec &rest body)
+  "Acquire a shared browser lease bound to `(car SPEC)', run BODY, and release.
+SPEC has the form `(VAR [LAUNCH-ARGS...])'."
+  (declare (indent 1) (debug (sexp body)))
+  (let ((var (car spec))
+        (args (cdr spec)))
+    `(let ((,var (webx-test-browser-acquire ,@args)))
+       (unwind-protect
+           (progn ,@body)
+         (webx-test-browser-release ,var)))))
+
 (defun webx-test-require-browser (&rest launch-args)
   "Return the shared global CDP browser transport, launching it lazily.
 Loads `cdp' only on demand so runtime consumers remain free of it.
 Acquires the host admission slot before launching and retains it for the
 entire lifetime of the cached browser.  Registers
 `webx-test-close-browser' on `kill-emacs-hook' and caches any startup
-error so later tests fail fast.  LAUNCH-ARGS pass to `cdp-launch'."
-  (require 'cdp)
-  (unless webx-test--browser-cleanup-registered
-    (add-hook 'kill-emacs-hook #'webx-test-close-browser)
-    (setq webx-test--browser-cleanup-registered t))
-  (when webx-test--browser-error
-    (signal (car webx-test--browser-error) (cdr webx-test--browser-error)))
-  (if (and webx-test--browser-transport
-           (cdp-transport--alive-p webx-test--browser-transport))
-      webx-test--browser-transport
-    (when (and webx-test--browser-transport
-               (not (webx-test-close-browser)))
-      (error "Previous Chromium owner could not be cleaned up; slot quarantined"))
-    (let ((lease (or webx-test--browser-admission-slot
-                     (webx-test-cdp--acquire-admission)))
-          (ok nil))
-      (setq webx-test--browser-admission-slot lease)
-      (unwind-protect
-          (condition-case err
-              (let ((tr (webx-test-cdp--launch-admitted lease launch-args)))
-                (setq webx-test--browser-transport tr
-                      ok t)
-                tr)
-            (error
-             (setq webx-test--browser-error err)
-             (signal (car err) (cdr err))))
-        (unless ok
-          (setq webx-test--browser-admission-slot nil)
-          (webx-test-cdp--release-admission lease))))))
+error so later tests fail fast.  LAUNCH-ARGS pass to `cdp-launch'.
+Prefer `webx-test-with-browser-lease' for new callers."
+  (webx-test-cdp--ensure-browser launch-args nil))
 
 (defun webx-test-cdp-default-url-map (project-root)
   "Return default coverage URL-map alist for PROJECT-ROOT's `assets/dist/'."
@@ -734,6 +943,12 @@ ENV-PREFIX names `<PREFIX>_DIRECTORY' and `<PREFIX>_READY' environment
 variables passed to the fixture daemon.  BASE concatenates ORIGIN and
 PREFIX.  TIMEOUT bounds readiness waiting in seconds."
   (require 'cdp)
+  ;; Yield an unleased cached browser owned by this process so fresh fixtures
+  ;; reuse the host slot instead of self-deadlocking.
+  (when (and webx-test--browser-transport
+             (zerop webx-test--browser-active-leases))
+    (unless (webx-test-close-browser)
+      (error "Idle cached Chromium owner could not be cleaned up; slot quarantined")))
   (let ((state nil)
         (lease nil)
         (tr nil))
@@ -829,18 +1044,18 @@ executed and shut down via `kill-emacs-hook'."
            `(ert-deftest ,test-sym ()
               ,doc
               (skip-unless (webx-test-cdp-chrome-available-p))
-              (let* ((tr (webx-test-require-browser))
-                     (fix (,ensure-fn))
-                     (cov-file (webx-test-cdp--env-coverage-file)))
-                ,@(when reset-fn
-                    `((funcall ,reset-fn
-                               tr (plist-get fix :base)
-                               (plist-get fix :origin))))
-                (webx-test-cdp--run-case
-                 #',fn tr (plist-get fix :base) (plist-get fix :origin)
-                 (when cov-file
-                   (lambda (scripts)
-                     (push scripts ,cov-var))))))
+              (webx-test-with-browser-lease (tr)
+                (let ((fix (,ensure-fn))
+                      (cov-file (webx-test-cdp--env-coverage-file)))
+                  ,@(when reset-fn
+                      `((funcall ,reset-fn
+                                 tr (plist-get fix :base)
+                                 (plist-get fix :origin))))
+                  (webx-test-cdp--run-case
+                   #',fn tr (plist-get fix :base) (plist-get fix :origin)
+                   (when cov-file
+                     (lambda (scripts)
+                       (push scripts ,cov-var)))))))
            test-forms)))
       `(progn
          (defvar ,state-var nil

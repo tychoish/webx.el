@@ -432,5 +432,26 @@ test(\"never resolves\", () => new Promise(() => {}));
     (should-error (webx-test-browser--run-single-cdp-test '(:page fake) "id-3")
                   :type 'ert-test-failed)))
 
+(ert-deftest webx-test-browser-stop-cdp-env-flushes-coverage-before-release ()
+  (let ((events nil))
+    (cl-letf (((symbol-function 'cdp-page-take-coverage)
+               (lambda (_p) (push 'take-cov events) '((:url "a"))))
+              ((symbol-function 'cdp-page-stop-coverage)
+               (lambda (_p) (push 'stop-cov events)))
+              ((symbol-function 'webx-test-browser--write-coverage)
+               (lambda (&rest _args) (push 'write-cov events)))
+              ((symbol-function 'cdp-browser-close-page)
+               (lambda (_p) (push 'close-page events)))
+              ((symbol-function 'webx-test-browser-release)
+               (lambda (tr) (push (list 'release-lease tr) events)))
+              ((symbol-function 'webx-server-stop)
+               (lambda (_s) (push 'stop-server events))))
+      (webx-test-browser--stop-cdp-env
+       '(:page fake-page :browser-tr fake-tr :server fake-srv
+         :coverage-file "/tmp/cov.info" :dist-dir "/tmp" :root "/tmp"))
+      (should (equal (nreverse events)
+                     '(take-cov stop-cov write-cov close-page
+                       (release-lease fake-tr) stop-server))))))
+
 (provide 'test-webx-test-browser)
 ;;; test-webx-test-browser.el ends here

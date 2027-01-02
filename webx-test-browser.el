@@ -190,6 +190,7 @@ optional `:coverage-scripts' when `:coverage' is non-nil in CONFIG."
          (collect-cov (plist-get config :coverage))
          (cov-scripts nil)
          (server nil)
+         (leased-tr nil)
          (page nil))
     (unwind-protect
         (condition-case err
@@ -199,9 +200,10 @@ optional `:coverage-scripts' when `:coverage' is non-nil in CONFIG."
                                               :routes routes))
               (let* ((port (webx-server-port server))
                      (url (format "http://127.0.0.1:%d/" port))
-                     (tr (webx-test-require-browser))
+                     (tr (webx-test-browser-acquire))
                      (timeout-ms (round (* (max 1.0 (float timeout-seconds))
                                            1000.0))))
+                (setq leased-tr tr)
                 (setq page (cdp-browser-open-page tr :url url))
                 (cdp-page-wait-until
                  page
@@ -243,6 +245,8 @@ optional `:coverage-scripts' when `:coverage' is non-nil in CONFIG."
         (when collect-cov
           (ignore-errors (cdp-page-stop-coverage page)))
         (ignore-errors (cdp-browser-close-page page)))
+      (when leased-tr
+        (webx-test-browser-release leased-tr))
       (when server
         (ignore-errors (webx-server-stop server))))))
 
@@ -300,6 +304,7 @@ list of plists `(:id :module :suite :name)'."
 When `:coverage-file' is recorded in ENV, collects and writes LCOV."
   (when env
     (let ((page (plist-get env :page))
+          (browser-tr (plist-get env :browser-tr))
           (server (plist-get env :server))
           (stage-dir (plist-get env :stage-dir))
           (shim-dir (plist-get env :shim-dir))
@@ -317,6 +322,8 @@ When `:coverage-file' is recorded in ENV, collects and writes LCOV."
                t)))))
       (when page
         (ignore-errors (cdp-browser-close-page page)))
+      (when browser-tr
+        (webx-test-browser-release browser-tr))
       (when server
         (ignore-errors (webx-server-stop server)))
       (webx-test-browser--remove-dir stage-dir)
@@ -358,8 +365,9 @@ for `webx-test-browser--run-single-cdp-test' and
                                             :port 0
                                             :routes routes))
                  (url (format "http://127.0.0.1:%d/" (webx-server-port server)))
-                 (tr (webx-test-require-browser))
+                 (tr (webx-test-browser-acquire))
                  (page nil))
+            (setq env (plist-put env :browser-tr tr))
             (setq env (plist-put env :server server))
             (setq page (cdp-browser-open-page tr :url url))
             (setq env (plist-put env :page page))
